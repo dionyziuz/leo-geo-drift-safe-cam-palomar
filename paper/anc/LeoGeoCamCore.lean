@@ -3,14 +3,14 @@ module
 public import Mathlib
 
 /-!
-# Perturbed LEO/GEO Passive Drift-Safety, Lossless Convexification, Constructive Dual HJB Lower Bounds, and SCvx Homotopy-Locking Escape
+# Perturbed LEO/GEO Passive Drift-Safety, Lossless Convexification, Constructive Dual HJB Lower Bounds, and Anisotropic Cost-Sublevel Trapping
 
 Complete Lean 4 + Mathlib formalization of seven theorems (`Bounty.target_1` through
 `Bounty.target_7`) certifying collision-avoidance maneuver (CAM) flight safety and global
-optimality bounds under linearized Clohessy-Wiltshire (HCW) relative dynamics with an
-explicit bounded L-infinity perturbation term enclosing differential J2 and solar radiation
-pressure (SRP) accelerations, variable-mass Tsiolkovsky propulsion, and non-convex
-Keep-Out Ellipsoid (KOZ) constraints.
+optimality bounds under linearized Hill-Clohessy-Wiltshire (HCW) relative dynamics with an
+explicit bounded L-infinity perturbation term enclosing differential J2, radial two-body
+remainder, and solar radiation pressure (SRP) accelerations, variable-mass Tsiolkovsky
+propulsion, and non-convex Keep-Out Ellipsoid (KOZ) constraints.
 
 All internal auxiliary lemmas are marked `private`. Only the shared statement primitives
 and `Bounty.target_1` .. `Bounty.target_7` are public, matching `Challenge.lean`
@@ -206,7 +206,7 @@ def IsFeasibleCAMTraj (p : OrbitalParams) (K : KOZMatrix) (R_KOZ T : ℝ)
   (∀ t ∈ Set.Icc (0 : ℝ) T, InKOZSafe K R_KOZ (tr.r t) (r_deb t))
 
 /-- Dual HJB Subsolution (Value Function Certificate) `V(t, r, v, m)` certifying a global
-    propellant lower bound across all homotopy classes (passing left/right/above/below debris). -/
+    propellant lower bound across all feasible maneuver branches (passing left/right/above/below debris). -/
 def IsDualHJBCertificate (p : OrbitalParams) (K : KOZMatrix) (R_KOZ T : ℝ)
     (r_deb : ℝ → Vec3) (V : ℝ → Vec3 → Vec3 → ℝ → ℝ) : Prop :=
   ∀ tr : RelTraj T,
@@ -218,7 +218,7 @@ def IsDualHJBCertificate (p : OrbitalParams) (K : KOZMatrix) (R_KOZ T : ℝ)
         0 ≤ dV + vecNorm (tr.u t) / p.v_e
 
 -- ============================================================================
--- 5. Constructive Dual HJB & SCvx Homotopy-Locking Primitives (target_5..7)
+-- 5. Constructive Dual HJB & SCvx / Sublevel-Trapping Primitives (target_5..7)
 -- ============================================================================
 
 /-- Universal closed-form upper bound on the HCW velocity-to-position sensitivity operator norm
@@ -232,20 +232,20 @@ noncomputable def hcwPertDriftIntegral (n δ τ : ℝ) : ℝ :=
   δ * ((3 / 2) * τ ^ 2 + 7 * τ / n)
 
 /-- Explicit analytical global `Δv` lower bound across all feasible perturbed-HCW CAM
-    trajectories (and all homotopy classes) clearing a Keep-Out Ellipsoid `R_KOZ` at `T`. -/
+    trajectories (and all maneuver branches) clearing a Keep-Out Ellipsoid `R_KOZ` at `T`. -/
 noncomputable def hcwDualDvLB (p : OrbitalParams) (K : KOZMatrix) (R_KOZ T : ℝ)
     (r_coast_T r_deb_T : Vec3) : ℝ :=
   ((R_KOZ - kozDist K r_coast_T r_deb_T) / Real.sqrt K.lamMax -
     hcwPertDriftIntegral p.n p.δ_pert T) / hcwSensBound p.n T
 
 /-- Normalized adjoint HCW phase potential `a(t, r, v)` used in the explicit constructive
-    smooth (C¹) dual HJB subsolution `explicitDualHJB`. -/
+    smooth (`C^∞`) dual HJB subsolution `explicitDualHJB`. -/
 noncomputable def dualHJBPhase (p : OrbitalParams) (T : ℝ) (lam : Vec3)
     (t : ℝ) (r v : Vec3) : ℝ :=
   (vecDot lam (hcwCoastPos p.n r v (T - t)) +
     hcwPertDriftIntegral p.n p.δ_pert (T - t)) / (p.v_e * hcwSensBound p.n T)
 
-/-- Explicit constructive smooth (C¹) dual HJB subsolution `V(t, r, v, m)` satisfying
+/-- Explicit constructive smooth (`C^∞`) dual HJB subsolution `V(t, r, v, m)` satisfying
     `IsDualHJBCertificate` globally for variable-mass Tsiolkovsky + perturbed HCW dynamics. -/
 noncomputable def explicitDualHJB (p : OrbitalParams) (T : ℝ) (lam : Vec3) (a_ref : ℝ)
     (t : ℝ) (r v : Vec3) (m : ℝ) : ℝ :=
@@ -1352,14 +1352,15 @@ private lemma aux_44_target2_part4_witness :
 
 private lemma aux_46_t3_part3 :
     ∃ (K : KOZMatrix) (R_KOZ : ℝ) (r_deb : Vec3) (r_left r_right : ℝ → Vec3) (α c₁ : ℝ),
-      0 < R_KOZ ∧ 0 < α ∧
+      0 < R_KOZ ∧ 1 < α ∧ c₁ < 0 ∧
         ContinuousOn r_left (Set.Icc (0 : ℝ) 1) ∧
         ContinuousOn r_right (Set.Icc (0 : ℝ) 1) ∧
         r_left 0 = r_right 0 ∧
         r_left 1 = r_right 1 ∧
         (∀ t ∈ Set.Icc (0 : ℝ) 1, InKOZSafe K R_KOZ (r_left t) r_deb) ∧
         (∀ t ∈ Set.Icc (0 : ℝ) 1, InKOZSafe K R_KOZ (r_right t) r_deb) ∧
-        (0 < r_left (1 / 2) 0 - r_deb 0 ∧ r_right (1 / 2) 0 - r_deb 0 < 0) ∧
+        vecNormSq (vecSub (r_left (1 / 2)) r_deb) = vecNormSq (vecSub (r_right (1 / 2)) r_deb) ∧
+        (r_left (1 / 2) 1 - r_deb 1 < 0 ∧ 0 < r_right (1 / 2) 1 - r_deb 1) ∧
         ¬InKOZSafe K R_KOZ (vecScale (1 / 2) (vecAdd (r_left (1 / 2)) (r_right (1 / 2)))) r_deb ∧
         0 < camAnisoCost α c₁ (r_left (1 / 2)) ∧
         camAnisoCost α c₁ (r_left (1 / 2)) < camAnisoCost α c₁ (r_right (1 / 2)) := by
@@ -1371,20 +1372,21 @@ private lemma aux_46_t3_part3 :
     intro a b c
     simp [vecNormSq, vecDot]
     ring
-  have hsubL : ∀ t : ℝ, vecSub ![8 * t * (1 - t), 4 * t - 2, 0] vecZero =
-      ![8 * t * (1 - t), 4 * t - 2, 0] := by
+  have hsubL : ∀ t : ℝ, vecSub ![4 * t - 2, -4 * t * (1 - t), 0] vecZero =
+      ![4 * t - 2, -4 * t * (1 - t), 0] := by
     intro t
     funext i
     fin_cases i <;> simp [vecSub, vecZero]
-  have hsubR : ∀ t : ℝ, vecSub ![-12 * t * (1 - t), 4 * t - 2, 0] vecZero =
-      ![-12 * t * (1 - t), 4 * t - 2, 0] := by
+  have hsubR : ∀ t : ℝ, vecSub ![4 * t - 2, 4 * t * (1 - t), 0] vecZero =
+      ![4 * t - 2, 4 * t * (1 - t), 0] := by
     intro t
     funext i
     fin_cases i <;> simp [vecSub, vecZero]
   refine ⟨⟨1, 1, 1, ?_, ?_, ?_, ?_, ?_⟩, 1, vecZero,
-    fun t => ![8 * t * (1 - t), 4 * t - 2, 0],
-    fun t => ![-12 * t * (1 - t), 4 * t - 2, 0], 1, 0, by norm_num, by norm_num,
-    ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    fun t => ![4 * t - 2, -4 * t * (1 - t), 0],
+    fun t => ![4 * t - 2, 4 * t * (1 - t), 0], 3, -(1 / 2 : ℝ),
+    by norm_num, by norm_num, by norm_num,
+    ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · simp [Matrix.IsSymm]
   · norm_num
   · norm_num
@@ -1402,29 +1404,35 @@ private lemma aux_46_t3_part3 :
     fin_cases i <;> norm_num
   · funext i
     fin_cases i <;> norm_num
-  · intro t ht
+  · intro t _ht
     unfold InKOZSafe
     rw [hsubL t, hq_one, hns]
-    nlinarith [sq_nonneg (2 * t - 1), sq_nonneg (8 * t * (1 - t) - 1),
-      mul_nonneg ht.1 (sub_nonneg.mpr ht.2)]
-  · intro t ht
+    have hsq : (4 * t - 2) ^ 2 + (-4 * t * (1 - t)) ^ 2 + 0 ^ 2 =
+        (1 + (2 * t - 1) ^ 2) ^ 2 := by ring
+    rw [hsq]
+    nlinarith [sq_nonneg (2 * t - 1)]
+  · intro t _ht
     unfold InKOZSafe
     rw [hsubR t, hq_one, hns]
-    nlinarith [sq_nonneg (2 * t - 1), sq_nonneg (8 * t * (1 - t) - 1),
-      mul_nonneg ht.1 (sub_nonneg.mpr ht.2)]
+    have hsq : (4 * t - 2) ^ 2 + (4 * t * (1 - t)) ^ 2 + 0 ^ 2 =
+        (1 + (2 * t - 1) ^ 2) ^ 2 := by ring
+    rw [hsq]
+    nlinarith [sq_nonneg (2 * t - 1)]
+  · rw [hsubL, hsubR, hns, hns]
+    norm_num
   · constructor
-    · simp only [Matrix.cons_val_zero, vecZero]
+    · simp only [vecZero]
       norm_num
-    · simp only [Matrix.cons_val_zero, vecZero]
+    · simp only [vecZero]
       norm_num
   · unfold InKOZSafe
     have hmid : vecScale (1 / 2 : ℝ)
-        (vecAdd ![8 * (1 / 2 : ℝ) * (1 - 1 / 2), 4 * (1 / 2 : ℝ) - 2, 0]
-          ![-12 * (1 / 2 : ℝ) * (1 - 1 / 2), 4 * (1 / 2 : ℝ) - 2, 0]) = ![-1 / 2, 0, 0] := by
+        (vecAdd ![4 * (1 / 2 : ℝ) - 2, -4 * (1 / 2 : ℝ) * (1 - 1 / 2), 0]
+          ![4 * (1 / 2 : ℝ) - 2, 4 * (1 / 2 : ℝ) * (1 - 1 / 2), 0]) = ![0, 0, 0] := by
       funext i
       fin_cases i <;> simp only [vecAdd, vecScale] <;> norm_num
     rw [hmid]
-    have hz : vecSub ![-1 / 2, 0, 0] vecZero = ![-1 / 2, 0, 0] := by
+    have hz : vecSub ![0, 0, 0] vecZero = ![0, 0, 0] := by
       funext i
       fin_cases i <;> simp [vecSub, vecZero]
     rw [hz, hq_one, hns]
@@ -1441,12 +1449,12 @@ private lemma aux_47_target2_exact :
         (hcwCoastPos p.n (tr.r t_f) (tr.v t_f) (t - t_f))) ≤
         hcwPertTube p.n p.δ_pert (t - t_f)) ∧
     (∀ (p : OrbitalParams) (K : KOZMatrix) (R_KOZ T : ℝ) (r_deb : ℝ → Vec3) (tr : RelTraj T),
-      0 ≤ R_KOZ → 0 ≤ T →
+      0 ≤ R_KOZ →
       (∀ t_f ∈ Set.Icc 0 T, SatisfiesDriftBarrier p K R_KOZ T r_deb t_f (tr.r t_f) (tr.v t_f)) →
       ∀ t_f ∈ Set.Icc 0 T, ∀ (coast : RelTraj T),
         IsCoastingFrom p T t_f tr coast → ∀ t ∈ Set.Icc t_f T, InKOZSafe K R_KOZ (coast.r t) (r_deb t)) ∧
     (∀ (K : KOZMatrix) (R_KOZ t_f T α : ℝ) (r r_deb : ℝ → Vec3),
-      t_f ≤ T → 0 ≤ α → InKOZSafe K R_KOZ (r t_f) (r_deb t_f) →
+      t_f ≤ T → InKOZSafe K R_KOZ (r t_f) (r_deb t_f) →
       (∀ t ∈ Set.Icc t_f T, ∃ dh,
         HasDerivAt (fun s => kozQuad K.P (vecSub (r s) (r_deb s)) - R_KOZ ^ 2) dh t ∧
         0 ≤ dh + α * (kozQuad K.P (vecSub (r t) (r_deb t)) - R_KOZ ^ 2)) →
@@ -1460,9 +1468,9 @@ private lemma aux_47_target2_exact :
   refine ⟨?_, ?_, ?_, ?_⟩
   · intro p T t_f tr coast h0 hT hcoast
     exact aux_44_target2_part1_tube p T t_f tr coast h0 hT hcoast
-  · intro p K R_KOZ T r_deb tr hR _hT hbar t_f ht_f coast hcoast
+  · intro p K R_KOZ T r_deb tr hR hbar t_f ht_f coast hcoast
     exact aux_44_target2_part2_drift_safe p K R_KOZ T t_f r_deb tr coast ht_f.1 ht_f.2 hR hcoast (hbar t_f ht_f)
-  · intro K R_KOZ t_f T al r r_deb htf _hal hsafe hder t ht
+  · intro K R_KOZ t_f T al r r_deb htf hsafe hder t ht
     have h0 : 0 ≤ kozQuad K.P (vecSub (r t_f) (r_deb t_f)) - R_KOZ ^ 2 := sub_nonneg.mpr hsafe
     have hres := aux_45_target2_part3_cbf t_f T htf al (fun s => kozQuad K.P (vecSub (r s) (r_deb s)) - R_KOZ ^ 2) h0 hder t ht
     exact sub_nonneg.mp hres
@@ -1479,21 +1487,6 @@ private lemma aux_48_hcw_coast_deriv (n : ℝ) (hn : 0 < n) (r₀ v₀ : Vec3) (
     (∀ i : Fin 3, HasDerivAt (fun s => hcwCoastVel n r₀ v₀ (s - t_f) i)
       (hcwAccel n (hcwCoastPos n r₀ v₀ (t - t_f)) (hcwCoastVel n r₀ v₀ (t - t_f)) i) t) :=
   aux_39_hcwCoast_hasDerivAt n hn r₀ v₀ t_f t
-
-private lemma aux_48_t3_part3_witness :
-    ∃ (K : KOZMatrix) (R_KOZ : ℝ) (r_deb : Vec3) (r_left r_right : ℝ → Vec3) (α c₁ : ℝ),
-      0 < R_KOZ ∧ 0 < α ∧
-        ContinuousOn r_left (Set.Icc (0 : ℝ) 1) ∧
-        ContinuousOn r_right (Set.Icc (0 : ℝ) 1) ∧
-        r_left 0 = r_right 0 ∧
-        r_left 1 = r_right 1 ∧
-        (∀ t ∈ Set.Icc (0 : ℝ) 1, InKOZSafe K R_KOZ (r_left t) r_deb) ∧
-        (∀ t ∈ Set.Icc (0 : ℝ) 1, InKOZSafe K R_KOZ (r_right t) r_deb) ∧
-        (0 < r_left (1 / 2) 0 - r_deb 0 ∧ r_right (1 / 2) 0 - r_deb 0 < 0) ∧
-        ¬InKOZSafe K R_KOZ (vecScale (1 / 2) (vecAdd (r_left (1 / 2)) (r_right (1 / 2)))) r_deb ∧
-        0 < camAnisoCost α c₁ (r_left (1 / 2)) ∧
-        camAnisoCost α c₁ (r_left (1 / 2)) < camAnisoCost α c₁ (r_right (1 / 2)) :=
-  aux_46_t3_part3
 
 private lemma aux_48_t3_part1_exact :
     ∀ (p_v : Vec3) (p_m m v_e T_min T_max : ℝ) (u_star : Vec3) (Γ_star : ℝ),
@@ -1644,8 +1637,8 @@ private lemma aux_48_t3_part2_exact :
             (∀ (m_T : ℝ), 0 < m_T → m_T ≤ m₀ → V T r_T v_T m_T ≤ V_max_T) →
               ∀ (tr : RelTraj T),
                 IsFeasibleCAMTraj p K R_KOZ T r_deb r₀ v₀ m₀ r_T v_T tr →
-                  ContinuousOn (fun t => vecNorm (tr.u t)) (Set.Icc 0 T) → V 0 r₀ v₀ m₀ - V_max_T ≤ tr.m 0 - tr.m T := by
-    intro p K R_KOZ T r_deb r₀ v₀ m₀ r_T v_T V V_max_T hT hcert hterm tr hfeas _hcontu
+                  V 0 r₀ v₀ m₀ - V_max_T ≤ tr.m 0 - tr.m T := by
+    intro p K R_KOZ T r_deb r₀ v₀ m₀ r_T v_T V V_max_T hT hcert hterm tr hfeas
     obtain ⟨hsat_tr, hr0, hv0, hm0eq, hrT, hvT, hsafe⟩ := hfeas
     have hmpos : ∀ t ∈ Set.Icc 0 T, 0 < tr.m t := fun t ht => (hsat_tr t ht).1
     have hm : ∀ t ∈ Set.Icc 0 T, HasDerivAt tr.m (-vecNorm (tr.u t) / p.v_e) t := fun t ht => (hsat_tr t ht).2.2.2.1
@@ -2698,69 +2691,39 @@ private lemma aux_84_target5_part2 :
       rw [h1, aux_84_vecDot_self, aux_82_vecNormSq_eq]
       field_simp [hz]
   set a : ℝ → ℝ := fun s => dualHJBPhase p T lam s (tr.r s) (tr.v s) with ha_def
-  have hg : ∀ x ∈ Set.Icc (0 : ℝ) T, ∃ d : ℝ,
-      HasDerivAt (fun s => tr.m s * Real.exp (a s - a 0)) d x ∧ d ≤ 0 := by
-    intro x hx
-    have hx' := htr x hx
-    have hmposx : 0 < tr.m x := hx'.1
-    obtain ⟨a', ha', ha'le⟩ := aux_84_phase_deriv_le p T hT lam hlam_norm tr htr x hx
-    have hmderiv := hx'.2.2.2.1
-    have hexp : HasDerivAt (fun s => Real.exp (a s - a 0))
-        (Real.exp (a x - a 0) * a') x :=
-      (Real.hasDerivAt_exp _).comp x (ha'.sub_const (a 0))
-    have hprod := hmderiv.mul hexp
-    refine ⟨_, hprod, ?_⟩
-    have hma : tr.m x * a' ≤ vecNorm (tr.u x) / p.v_e := by
-      have h1 := mul_le_mul_of_nonneg_left ha'le (le_of_lt hmposx)
-      have heq : tr.m x * (vecNorm (tr.u x) / (p.v_e * tr.m x)) =
-          vecNorm (tr.u x) / p.v_e := by field_simp [hve0, ne_of_gt hmposx]
-      rw [heq] at h1
-      exact h1
-    have hderiv_eq : (-vecNorm (tr.u x) / p.v_e) *
-          Real.exp (a x - a 0) + tr.m x * (Real.exp (a x - a 0) * a') =
-        Real.exp (a x - a 0) * (-(vecNorm (tr.u x) / p.v_e) + tr.m x * a') := by ring
-    rw [hderiv_eq]
-    exact mul_nonpos_of_nonneg_of_nonpos (le_of_lt (Real.exp_pos _)) (by linarith [hma])
-  have hcont_g : ContinuousOn (fun s => tr.m s * Real.exp (a s - a 0)) (Set.Icc 0 T) := by
-    intro x hx
-    obtain ⟨d, hd, _⟩ := hg x hx
-    exact hd.continuousAt.continuousWithinAt
-  have hdiff_g : DifferentiableOn ℝ (fun s => tr.m s * Real.exp (a s - a 0))
-      (interior (Set.Icc (0 : ℝ) T)) := by
-    intro x hx
-    obtain ⟨d, hd, _⟩ := hg x (interior_subset hx)
-    exact hd.differentiableAt.differentiableWithinAt
-  have hderiv_g : ∀ x ∈ interior (Set.Icc (0 : ℝ) T),
-      deriv (fun s => tr.m s * Real.exp (a s - a 0)) x ≤ 0 := by
-    intro x hx
-    obtain ⟨d, hd, hdle⟩ := hg x (interior_subset hx)
-    rw [hd.deriv]
-    exact hdle
-  have hanti := antitoneOn_of_deriv_nonpos (convex_Icc 0 T) hcont_g hdiff_g hderiv_g
+  set V : ℝ → Vec3 → Vec3 → ℝ → ℝ := explicitDualHJB p T lam (a T) with hV_def
+  have hcert : IsDualHJBCertificate p K 0 T r_deb V :=
+    aux_84_target5_part1 p K 0 T r_deb lam (a T) hT hlam_norm
+  have hterm : ∀ m_T : ℝ, 0 < m_T → m_T ≤ tr.m 0 → V T (tr.r T) (tr.v T) m_T ≤ 0 := by
+    intro m_T _ _
+    simp [hV_def, explicitDualHJB, ha_def]
+  have hfeas0 : IsFeasibleCAMTraj p K 0 T r_deb (tr.r 0) (tr.v 0) (tr.m 0) (tr.r T) (tr.v T) tr := by
+    refine ⟨htr, rfl, rfl, rfl, rfl, rfl, ?_⟩
+    intro t _
+    unfold InKOZSafe
+    have hnn : 0 ≤ K.lamMin * vecNormSq (vecSub (tr.r t) (r_deb t)) :=
+      mul_nonneg (le_of_lt K.hLamMinPos) (aux_45_vecNormSq_nonneg _)
+    have hq := K.hSpecLower (vecSub (tr.r t) (r_deb t))
+    linarith
+  have hdual := aux_48_t3_part2_exact p K 0 T r_deb (tr.r 0) (tr.v 0) (tr.m 0)
+    (tr.r T) (tr.v T) V 0 hT hcert hterm tr hfeas0
   have hmem0 : (0 : ℝ) ∈ Set.Icc 0 T := ⟨le_refl 0, hT⟩
-  have hmemT : T ∈ Set.Icc (0 : ℝ) T := ⟨hT, le_refl T⟩
-  have hle_g : tr.m T * Real.exp (a T - a 0) ≤ tr.m 0 * Real.exp (a 0 - a 0) :=
-    hanti hmem0 hmemT hT
-  simp only [sub_self, Real.exp_zero, mul_one] at hle_g
   have hmT_eq : tr.m T = tr.m 0 * Real.exp (-Δv / p.v_e) :=
     (aux_49_tsiol_part p T tr hT htr hcont).1
   have hm0pos : 0 < tr.m 0 := (htr 0 hmem0).1
   have ha_le : a T - a 0 ≤ Δv / p.v_e := by
-    have hle2 : tr.m 0 * (Real.exp (-Δv / p.v_e) * Real.exp (a T - a 0)) ≤
-        tr.m 0 * 1 := by
-      have h := hle_g
-      rw [hmT_eq] at h
-      rw [← mul_assoc]
-      simpa using h
-    have hle3 : Real.exp (-Δv / p.v_e) * Real.exp (a T - a 0) ≤ 1 :=
-      le_of_mul_le_mul_left hle2 hm0pos
-    have hle4 : Real.exp (-Δv / p.v_e + (a T - a 0)) ≤ Real.exp 0 := by
-      rw [Real.exp_add, Real.exp_zero]
-      exact hle3
-    have h5 := Real.exp_le_exp.mp hle4
+    have h1 : tr.m 0 * (1 - Real.exp (a 0 - a T)) ≤ tr.m 0 * (1 - Real.exp (-Δv / p.v_e)) := by
+      simp only [hV_def, explicitDualHJB, sub_zero] at hdual
+      change tr.m 0 * (1 - Real.exp (a 0 - a T)) ≤ tr.m 0 - tr.m T at hdual
+      rw [hmT_eq] at hdual
+      linarith
+    have h2 : 1 - Real.exp (a 0 - a T) ≤ 1 - Real.exp (-Δv / p.v_e) :=
+      le_of_mul_le_mul_left h1 hm0pos
+    have h3 : Real.exp (-Δv / p.v_e) ≤ Real.exp (a 0 - a T) := by linarith
+    have h4 := Real.exp_le_exp.mp h3
     have hneg : -Δv / p.v_e = -(Δv / p.v_e) := by ring
-    rw [hneg] at h5
-    linarith [h5]
+    rw [hneg] at h4
+    linarith [h4]
   have hST_pos : 0 < hcwSensBound p.n T := aux_82_sens_pos p T hT
   have hST0 : hcwSensBound p.n T ≠ 0 := ne_of_gt hST_pos
   have ha_diff : a T - a 0 =
@@ -2850,7 +2813,7 @@ private lemma aux_84_target5_part3 :
       43 / 1000 < hcwDualDvLB p K 1000 (5739 / 2)
           (hcwCoastPos p.n (tr.r 0) (tr.v 0) (5739 / 2)) (r_deb (5739 / 2)) ∧
         43 / 1000 < ∫ t in (0 : ℝ)..(5739 / 2), vecNorm (tr.u t) / tr.m t ∧
-        100387 / 1000000 - (∫ t in (0 : ℝ)..(5739 / 2), vecNorm (tr.u t) / tr.m t) <
+        100747 / 1000000 - (∫ t in (0 : ℝ)..(5739 / 2), vecNorm (tr.u t) / tr.m t) <
           58 / 1000 := by
   intro p K r_deb tr hn_eq hδ_eq hKlam htr hcont hkoz hsafe
   have hpart2 := aux_84_target5_part2 p K 1000 (5739 / 2) r_deb tr
@@ -3008,14 +2971,14 @@ theorem target_2 : -- Part 1: Perturbed HCW coasting deviation Grönwall tube un
           hcwPertTube p.n p.δ_pert (t - t_f)) ∧
     -- Part 2: Provable Passive Drift-Safety Invariance Theorem (any thruster failure t_f ∈ [0, T])
     (∀ (p : OrbitalParams) (K : KOZMatrix) (R_KOZ T : ℝ) (r_deb : ℝ → Vec3) (tr : RelTraj T),
-      0 ≤ R_KOZ → 0 ≤ T →
+      0 ≤ R_KOZ →
       (∀ t_f ∈ Set.Icc (0 : ℝ) T, SatisfiesDriftBarrier p K R_KOZ T r_deb t_f (tr.r t_f) (tr.v t_f)) →
       ∀ t_f ∈ Set.Icc (0 : ℝ) T, ∀ coast : RelTraj T,
         IsCoastingFrom p T t_f tr coast →
         ∀ t ∈ Set.Icc t_f T, InKOZSafe K R_KOZ (coast.r t) (r_deb t)) ∧
-    -- Part 3: Control Barrier Function (CBF) differential forward-invariance on the KOZ
+    -- Part 3: Scalar Control Barrier Function (CBF) differential forward-invariance on the KOZ
     (∀ (K : KOZMatrix) (R_KOZ t_f T α : ℝ) (r r_deb : ℝ → Vec3),
-      t_f ≤ T → 0 ≤ α →
+      t_f ≤ T →
       InKOZSafe K R_KOZ (r t_f) (r_deb t_f) →
       (∀ t ∈ Set.Icc t_f T,
         ∃ dh : ℝ,
@@ -3032,7 +2995,7 @@ theorem target_2 : -- Part 1: Perturbed HCW coasting deviation Grönwall tube un
       IsCoastingFrom p T t_f tr coast ∧
       ¬ InKOZSafe K R_KOZ (coast.r t_hit) (r_deb t_hit)) := aux_47_target2_exact
 
-theorem target_3 : -- Part 1: Lossless Convexification Zero-Gap & Bang-Off-Bang Switching under Transversality
+theorem target_3 : -- Part 1: Lossless Convexification Zero-Gap & Bang-Bang (Max-Min) Switching under Transversality
     (∀ (p_v : Vec3) (p_m m v_e T_min T_max : ℝ) (u_star : Vec3) (Γ_star : ℝ),
       0 < m → 0 < v_e → 0 < T_min → T_min ≤ T_max →
       p_v ≠ vecZero →
@@ -3042,7 +3005,7 @@ theorem target_3 : -- Part 1: Lossless Convexification Zero-Gap & Bang-Off-Bang 
       T_min ≤ vecNorm u_star ∧ vecNorm u_star ≤ T_max ∧
       (0 < switchingFunction p_v p_m m v_e → Γ_star = T_max) ∧
       (switchingFunction p_v p_m m v_e < 0 → Γ_star = T_min)) ∧
-    -- Part 2: Dual HJB Global Propellant Lower-Bound Certificate (across all homotopy classes)
+    -- Part 2: Dual HJB Global Propellant Lower-Bound Certificate (across all branches)
     (∀ (p : OrbitalParams) (K : KOZMatrix) (R_KOZ T : ℝ) (r_deb : ℝ → Vec3)
         (r₀ v₀ : Vec3) (m₀ : ℝ) (r_T v_T : Vec3) (V : ℝ → Vec3 → Vec3 → ℝ → ℝ)
         (V_max_T : ℝ),
@@ -3051,22 +3014,22 @@ theorem target_3 : -- Part 1: Lossless Convexification Zero-Gap & Bang-Off-Bang 
       (∀ m_T : ℝ, 0 < m_T → m_T ≤ m₀ → V T r_T v_T m_T ≤ V_max_T) →
       ∀ tr : RelTraj T,
         IsFeasibleCAMTraj p K R_KOZ T r_deb r₀ v₀ m₀ r_T v_T tr →
-        ContinuousOn (fun t => vecNorm (tr.u t)) (Set.Icc (0 : ℝ) T) →
         V 0 r₀ v₀ m₀ - V_max_T ≤ tr.m 0 - tr.m T) ∧
-    -- Part 3: Continuous Opposite-Side Bifurcation Witness with Coupled Asymmetric Cost
+    -- Part 3: Equal-Radius Opposite-Side Asymmetric Cost Witness (α > 1, c₁ < 0)
     (∃ (K : KOZMatrix) (R_KOZ : ℝ) (r_deb : Vec3)
         (r_left r_right : ℝ → Vec3) (α c₁ : ℝ),
-      0 < R_KOZ ∧ 0 < α ∧
+      0 < R_KOZ ∧ 1 < α ∧ c₁ < 0 ∧
       ContinuousOn r_left (Set.Icc (0 : ℝ) 1) ∧
       ContinuousOn r_right (Set.Icc (0 : ℝ) 1) ∧
       r_left 0 = r_right 0 ∧ r_left 1 = r_right 1 ∧
       (∀ t ∈ Set.Icc (0 : ℝ) 1, InKOZSafe K R_KOZ (r_left t) r_deb) ∧
       (∀ t ∈ Set.Icc (0 : ℝ) 1, InKOZSafe K R_KOZ (r_right t) r_deb) ∧
-      (0 < r_left (1 / 2) 0 - r_deb 0 ∧ r_right (1 / 2) 0 - r_deb 0 < 0) ∧
+      vecNormSq (vecSub (r_left (1 / 2)) r_deb) = vecNormSq (vecSub (r_right (1 / 2)) r_deb) ∧
+      (r_left (1 / 2) 1 - r_deb 1 < 0 ∧ 0 < r_right (1 / 2) 1 - r_deb 1) ∧
       ¬ InKOZSafe K R_KOZ (vecScale (1 / 2) (vecAdd (r_left (1 / 2)) (r_right (1 / 2)))) r_deb ∧
       0 < camAnisoCost α c₁ (r_left (1 / 2)) ∧
       camAnisoCost α c₁ (r_left (1 / 2)) < camAnisoCost α c₁ (r_right (1 / 2))) :=
-  ⟨aux_48_t3_part1_exact, aux_48_t3_part2_exact, aux_48_t3_part3_witness⟩
+  ⟨aux_48_t3_part1_exact, aux_48_t3_part2_exact, aux_46_t3_part3⟩
 
 theorem target_4 :
     -- 1. Perturbed HCW dynamics and Tsiolkovsky propellant balance
@@ -3079,7 +3042,7 @@ theorem target_4 :
       tr.m 0 - tr.m T ≤ p.T_max * T / p.v_e) ∧
     -- 2. Passive Drift-Safety Invariance under arbitrary thruster failure t_f ∈ [0, T]
     (∀ (p : OrbitalParams) (K : KOZMatrix) (R_KOZ T : ℝ) (r_deb : ℝ → Vec3) (tr : RelTraj T),
-      0 ≤ R_KOZ → 0 ≤ T →
+      0 ≤ R_KOZ →
       (∀ t_f ∈ Set.Icc (0 : ℝ) T, SatisfiesDriftBarrier p K R_KOZ T r_deb t_f (tr.r t_f) (tr.v t_f)) →
       ∀ t_f ∈ Set.Icc (0 : ℝ) T, ∀ coast : RelTraj T,
         IsCoastingFrom p T t_f tr coast →
@@ -3099,7 +3062,6 @@ theorem target_4 :
       (∀ m_T : ℝ, 0 < m_T → m_T ≤ m₀ → V T r_T v_T m_T ≤ V_max_T) →
       ∀ tr_alt : RelTraj T,
         IsFeasibleCAMTraj p K R_KOZ T r_deb r₀ v₀ m₀ r_T v_T tr_alt →
-        ContinuousOn (fun t => vecNorm (tr_alt.u t)) (Set.Icc (0 : ℝ) T) →
         (tr_num.m 0 - tr_num.m T) - (tr_alt.m 0 - tr_alt.m T) ≤
           (tr_num.m 0 - tr_num.m T) - (V 0 r₀ v₀ m₀ - V_max_T)) := by
   refine ⟨?_, aux_47_target2_exact.2.1, ?_, ?_⟩
@@ -3109,8 +3071,8 @@ theorem target_4 :
   · intro p_v p_m m v_e T_min T_max u_star Γ_star hm hv hTmin hTle hpv hmax
     have h := aux_48_t3_part1_exact p_v p_m m v_e T_min T_max u_star Γ_star hm hv hTmin hTle hpv hmax
     exact ⟨h.2.1, h.2.2.1, h.2.2.2.1⟩
-  · intro p K R_KOZ T r_deb r₀ v₀ m₀ r_T v_T V V_max_T tr_num hT hcert hVmax tr_alt halt hcont_alt
-    have h := aux_48_t3_part2_exact p K R_KOZ T r_deb r₀ v₀ m₀ r_T v_T V V_max_T hT hcert hVmax tr_alt halt hcont_alt
+  · intro p K R_KOZ T r_deb r₀ v₀ m₀ r_T v_T V V_max_T tr_num hT hcert hVmax tr_alt halt
+    have h := aux_48_t3_part2_exact p K R_KOZ T r_deb r₀ v₀ m₀ r_T v_T V V_max_T hT hcert hVmax tr_alt halt
     linarith
 
 theorem target_5 :
@@ -3138,7 +3100,7 @@ theorem target_5 :
       43 / 1000 < hcwDualDvLB p K 1000 (5739 / 2)
           (hcwCoastPos p.n (tr.r 0) (tr.v 0) (5739 / 2)) (r_deb (5739 / 2)) ∧
         43 / 1000 < ∫ t in (0 : ℝ)..(5739 / 2), vecNorm (tr.u t) / tr.m t ∧
-        100387 / 1000000 - (∫ t in (0 : ℝ)..(5739 / 2), vecNorm (tr.u t) / tr.m t) <
+        100747 / 1000000 - (∫ t in (0 : ℝ)..(5739 / 2), vecNorm (tr.u t) / tr.m t) <
           58 / 1000) :=
   ⟨aux_84_target5_part1, aux_84_target5_part2, aux_84_target5_part3⟩
 
@@ -3212,7 +3174,7 @@ theorem target_6 :
 
 theorem target_7 :
     (∀ (p : OrbitalParams) (K : KOZMatrix) (R_KOZ T : ℝ) (r_deb : ℝ → Vec3) (tr : RelTraj T),
-      0 ≤ R_KOZ → 0 ≤ T →
+      0 ≤ R_KOZ →
       (∀ t_f ∈ Set.Icc 0 T, SatisfiesDriftBarrier p K R_KOZ T r_deb t_f (tr.r t_f) (tr.v t_f)) →
       ∀ t_f ∈ Set.Icc 0 T, ∀ (coast : RelTraj T),
         IsCoastingFrom p T t_f tr coast → ∀ t ∈ Set.Icc t_f T, InKOZSafe K R_KOZ (coast.r t) (r_deb t)) ∧
@@ -3237,7 +3199,7 @@ theorem target_7 :
       kozDist K (hcwCoastPos p.n (tr.r 0) (tr.v 0) (5739 / 2)) (r_deb (5739 / 2)) ≤ 45 →
       InKOZSafe K 1000 (tr.r (5739 / 2)) (r_deb (5739 / 2)) →
       let Δv := ∫ t in (0 : ℝ)..(5739 / 2), vecNorm (tr.u t) / tr.m t;
-      43 / 1000 < Δv ∧ 100387 / 1000000 - Δv < 58 / 1000) ∧
+      43 / 1000 < Δv ∧ 100747 / 1000000 - Δv < 58 / 1000) ∧
     (∀ (K : KOZMatrix) (R_KOZ : ℝ) (r_deb : Vec3) (r_seq : ℕ → Vec3),
       0 ≤ R_KOZ → InKOZSafe K R_KOZ (r_seq 0) r_deb →
       (∀ k : ℕ, InLinearizedKOZ K R_KOZ (r_seq k) r_deb (r_seq (k + 1))) →

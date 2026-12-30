@@ -3,30 +3,31 @@ module
 public import Mathlib
 
 /-!
-# Perturbed LEO/GEO Passive Drift-Safety, Lossless Convexification, Constructive Dual HJB Lower Bounds, and SCvx Homotopy-Locking Escape (Challenge Specification)
+# Perturbed LEO/GEO Passive Drift-Safety, Lossless Convexification, Constructive Dual HJB Lower Bounds, and Anisotropic Cost-Sublevel Trapping (Challenge Specification)
 
 Statement-only specification of `Bounty.target_1` through `Bounty.target_7` for Palomar Registry
 comparison against `Solution.lean`.
 
 ## Modeling Scope
-Relative orbital motion is modeled by linearized Clohessy-Wiltshire (HCW) equations augmented with
-an explicit bounded L-infinity perturbation term `δ_pert` enclosing differential J2, radial two-body
-remainder, and solar radiation pressure (SRP) accelerations, coupled to variable-mass Tsiolkovsky
-propulsion and non-convex Keep-Out Ellipsoid (KOZ) constraints. All seven theorem bodies carry
-intentional `sorry` placeholders here and are proved without `sorry` in `Solution.lean`.
+Relative orbital motion is modeled by linearized Hill-Clohessy-Wiltshire (HCW) equations augmented
+with an explicit bounded L-infinity perturbation term `δ_pert` enclosing differential J2, radial
+two-body remainder, and solar radiation pressure (SRP) accelerations, coupled to variable-mass
+Tsiolkovsky propulsion and non-convex Keep-Out Ellipsoid (KOZ) constraints. All seven theorem
+bodies carry intentional `sorry` placeholders here and are proved without `sorry` in `Solution.lean`.
 
 ## Literature Attribution & Novelty Calibration
 Several constituent results formalized here are classical or established in the astrodynamics and
-control literature---specifically HCW coasting dynamics and invariants (Clohessy & Wiltshire 1960),
-Tsiolkovsky propellant balance, passive drift-safety concepts (Fehse 2003; Breger & How 2008),
-Control Barrier Function forward invariance (Ames et al. 2019),
-second-order-cone pointwise lossless convexification (Acikmese & Ploen 2007), classical smooth HJB
-verification and convex duality (Vinter 1993; Fleming & Soner 2006), and tangent-hyperplane keep-out outer-convexification
-in SCvx/SCP (Morgan, Chung, & Hadaegh 2014; Mao, Szmuk, & Acikmese 2016). The formalization
-integrates these into a unified perturbed-HCW certification package (Gronwall passive drift-safety
-barrier, explicit constructive smooth dual HJB subsolution with 550 km LEO certification, and
-multi-step trust-region homotopy-locking escape); wider literature priority for individual
-analytical estimates is not claimed.
+control literature---specifically HCW coasting dynamics and invariants (Hill 1878; Clohessy &
+Wiltshire 1960), Tsiolkovsky propellant balance, passive drift-safety concepts (Fehse 2003; Breger
+& How 2008), scalar Control Barrier Function forward invariance (Ames et al. 2019), second-order-cone
+pointwise lossless convexification (Lawden 1963; Acikmese & Ploen 2007), classical smooth HJB
+verification and convex duality (Vinter 1993; Fleming & Soner 2006), and tangent-hyperplane keep-out
+outer-convexification in SCvx/SCP (Morgan, Chung, & Hadaegh 2014; Mao, Szmuk, & Acikmese 2016).
+The formalization integrates these into a unified perturbed-HCW certification package (Gronwall
+passive drift-safety barrier, explicit smooth directional dual HJB subsolution family yielding a
+trajectory-adaptive global Delta-v lower bound instantiated to a 550 km LEO tudatpy+pygmo+SLSQP
+conjunction benchmark, and a static 3D anisotropic cost-sublevel trapping proxy with closed-form
+global minimizer); wider literature priority for individual analytical estimates is not claimed.
 -/
 
 public section
@@ -218,7 +219,7 @@ def IsFeasibleCAMTraj (p : OrbitalParams) (K : KOZMatrix) (R_KOZ T : ℝ)
   (∀ t ∈ Set.Icc (0 : ℝ) T, InKOZSafe K R_KOZ (tr.r t) (r_deb t))
 
 /-- Dual HJB Subsolution (Value Function Certificate) `V(t, r, v, m)` certifying a global
-    propellant lower bound across all homotopy classes (passing left/right/above/below debris). -/
+    propellant lower bound across all feasible maneuver branches (passing left/right/above/below debris). -/
 def IsDualHJBCertificate (p : OrbitalParams) (K : KOZMatrix) (R_KOZ T : ℝ)
     (r_deb : ℝ → Vec3) (V : ℝ → Vec3 → Vec3 → ℝ → ℝ) : Prop :=
   ∀ tr : RelTraj T,
@@ -230,7 +231,7 @@ def IsDualHJBCertificate (p : OrbitalParams) (K : KOZMatrix) (R_KOZ T : ℝ)
         0 ≤ dV + vecNorm (tr.u t) / p.v_e
 
 -- ============================================================================
--- 5. Constructive Dual HJB & SCvx Homotopy-Locking Primitives (target_5..7)
+-- 5. Constructive Dual HJB & SCvx / Sublevel-Trapping Primitives (target_5..7)
 -- ============================================================================
 
 /-- Universal closed-form upper bound on the HCW velocity-to-position sensitivity operator norm
@@ -244,20 +245,20 @@ noncomputable def hcwPertDriftIntegral (n δ τ : ℝ) : ℝ :=
   δ * ((3 / 2) * τ ^ 2 + 7 * τ / n)
 
 /-- Explicit analytical global `Δv` lower bound across all feasible perturbed-HCW CAM
-    trajectories (and all homotopy classes) clearing a Keep-Out Ellipsoid `R_KOZ` at `T`. -/
+    trajectories (and all maneuver branches) clearing a Keep-Out Ellipsoid `R_KOZ` at `T`. -/
 noncomputable def hcwDualDvLB (p : OrbitalParams) (K : KOZMatrix) (R_KOZ T : ℝ)
     (r_coast_T r_deb_T : Vec3) : ℝ :=
   ((R_KOZ - kozDist K r_coast_T r_deb_T) / Real.sqrt K.lamMax -
     hcwPertDriftIntegral p.n p.δ_pert T) / hcwSensBound p.n T
 
 /-- Normalized adjoint HCW phase potential `a(t, r, v)` used in the explicit constructive
-    smooth (C¹) dual HJB subsolution `explicitDualHJB`. -/
+    smooth (`C^∞`) dual HJB subsolution `explicitDualHJB`. -/
 noncomputable def dualHJBPhase (p : OrbitalParams) (T : ℝ) (lam : Vec3)
     (t : ℝ) (r v : Vec3) : ℝ :=
   (vecDot lam (hcwCoastPos p.n r v (T - t)) +
     hcwPertDriftIntegral p.n p.δ_pert (T - t)) / (p.v_e * hcwSensBound p.n T)
 
-/-- Explicit constructive smooth (C¹) dual HJB subsolution `V(t, r, v, m)` satisfying
+/-- Explicit constructive smooth (`C^∞`) dual HJB subsolution `V(t, r, v, m)` satisfying
     `IsDualHJBCertificate` globally for variable-mass Tsiolkovsky + perturbed HCW dynamics. -/
 noncomputable def explicitDualHJB (p : OrbitalParams) (T : ℝ) (lam : Vec3) (a_ref : ℝ)
     (t : ℝ) (r v : Vec3) (m : ℝ) : ℝ :=
@@ -327,12 +328,14 @@ theorem target_1 :
 (1) For any `p : OrbitalParams`, `0 ≤ t_f ≤ T`, and zero-thrust coasting branch `coast` satisfying
 `IsCoastingFrom p T t_f tr coast`, the position deviation from nominal HCW coasting is bounded by
 `hcwPertTube p.n p.δ_pert (t - t_f)` for all `t ∈ [t_f, T]`.
-(2) For `R_KOZ ≥ 0` and `T ≥ 0`, if `tr` satisfies `SatisfiesDriftBarrier` at every `t_f ∈ [0, T]`,
+(2) For `R_KOZ ≥ 0`, if `tr` satisfies `SatisfiesDriftBarrier` at every `t_f ∈ [0, T]`,
 then every zero-thrust post-failure coasting branch `coast` (`IsCoastingFrom p T t_f tr coast`)
 remains `InKOZSafe` for all `t ∈ [t_f, T]`.
-(3) Differential Control Barrier Function (CBF) forward invariance: for `t_f ≤ T`, `α ≥ 0`, initial
-safety `InKOZSafe K R_KOZ (r t_f) (r_deb t_f)`, and `dh + α * h(t) ≥ 0` on `[t_f, T]`,
-`InKOZSafe K R_KOZ (r t) (r_deb t)` holds for all `t ∈ [t_f, T]`.
+(3) Scalar differential Control Barrier Function (CBF) forward invariance: for `t_f ≤ T`, any
+`α : ℝ`, initial safety `InKOZSafe K R_KOZ (r t_f) (r_deb t_f)`, and `dh + α * h(t) ≥ 0` on
+`[t_f, T]`, `InKOZSafe K R_KOZ (r t) (r_deb t)` holds for all `t ∈ [t_f, T]`. (Note: this is a
+first-order scalar comparison lemma on `h`; position-only KOZ barriers have relative degree 2 with
+respect to HCW thrust `u`, requiring high-order/exponential CBFs for thrust synthesis.)
 (4) Necessity / counterexample witness: there exist `R_KOZ > 0`, `T > 0`, `t_f ∈ [0, T]`, `t_hit ∈ [t_f, T]`,
 and a feasible perturbed HCW trajectory `tr` that is KOZ-safe on `[0, T]` whose zero-thrust coasting
 branch `coast` after failure at `t_f` violates `InKOZSafe` at `t_hit`. -/
@@ -345,14 +348,14 @@ theorem target_2 : -- Part 1: Perturbed HCW coasting deviation Grönwall tube un
           hcwPertTube p.n p.δ_pert (t - t_f)) ∧
     -- Part 2: Provable Passive Drift-Safety Invariance Theorem (any thruster failure t_f ∈ [0, T])
     (∀ (p : OrbitalParams) (K : KOZMatrix) (R_KOZ T : ℝ) (r_deb : ℝ → Vec3) (tr : RelTraj T),
-      0 ≤ R_KOZ → 0 ≤ T →
+      0 ≤ R_KOZ →
       (∀ t_f ∈ Set.Icc (0 : ℝ) T, SatisfiesDriftBarrier p K R_KOZ T r_deb t_f (tr.r t_f) (tr.v t_f)) →
       ∀ t_f ∈ Set.Icc (0 : ℝ) T, ∀ coast : RelTraj T,
         IsCoastingFrom p T t_f tr coast →
         ∀ t ∈ Set.Icc t_f T, InKOZSafe K R_KOZ (coast.r t) (r_deb t)) ∧
-    -- Part 3: Control Barrier Function (CBF) differential forward-invariance on the KOZ
+    -- Part 3: Scalar Control Barrier Function (CBF) differential forward-invariance on the KOZ
     (∀ (K : KOZMatrix) (R_KOZ t_f T α : ℝ) (r r_deb : ℝ → Vec3),
-      t_f ≤ T → 0 ≤ α →
+      t_f ≤ T →
       InKOZSafe K R_KOZ (r t_f) (r_deb t_f) →
       (∀ t ∈ Set.Icc t_f T,
         ∃ dh : ℝ,
@@ -370,21 +373,20 @@ theorem target_2 : -- Part 1: Perturbed HCW coasting deviation Grönwall tube un
       ¬ InKOZSafe K R_KOZ (coast.r t_hit) (r_deb t_hit)) := by
   sorry
 
-/-- **Theorem 4.1 (Pointwise Lossless Convexification, Abstract Dual HJB Lower Bound, and Continuous Asymmetric Bifurcation).**
+/-- **Theorem 4.1 (Pointwise Lossless Convexification, Abstract Dual HJB Lower Bound, and Equal-Radius Asymmetric Branch Witness).**
 (1) For `m > 0`, `v_e > 0`, `0 < T_min ≤ T_max`, and exogenous non-zero primer vector `p_v ≠ 0`,
 any maximizer `(u*, Γ*)` of the relaxed second-order cone control Hamiltonian (`IsRelaxedHamiltonianMax`)
 satisfies exact pointwise recovery `u* = (Γ* / ‖p_v‖) p_v`, `‖u*‖ = Γ* ∈ [T_min, T_max]`, and
 bang-bang (max-min) switching determined by the sign of `switchingFunction p_v p_m m v_e`.
 (2) For `T ≥ 0`, any `V` satisfying `IsDualHJBCertificate` with terminal upper bound
 `V(T, r_T, v_T, m_T) ≤ V_max_T` for all `0 < m_T ≤ m₀` certifies the global propellant lower bound
-`V(0, r₀, v₀, m₀) - V_max_T ≤ m(0) - m(T)` across all feasible CAM trajectories (`IsFeasibleCAMTraj`)
-with `ContinuousOn (fun t => vecNorm (tr.u t)) (Set.Icc 0 T)`.
-(3) Continuous opposite-side bifurcation witness with coupled asymmetric cost: there exist `K`,
-`R_KOZ > 0`, `r_deb`, `α > 0`, `c₁`, and two `ContinuousOn` KOZ-safe paths `r_left, r_right` on
-`[0, 1]` sharing endpoints that pass on opposite radial sides of `r_deb` at `t = 1/2`, whose
-Euclidean midpoint violates `InKOZSafe`, with strictly ordered coupled costs
-`0 < camAnisoCost α c₁ (r_left (1/2)) < camAnisoCost α c₁ (r_right (1/2))`. -/
-theorem target_3 : -- Part 1: Lossless Convexification Zero-Gap & Bang-Off-Bang Switching under Transversality
+`V(0, r₀, v₀, m₀) - V_max_T ≤ m(0) - m(T)` across all feasible CAM trajectories (`IsFeasibleCAMTraj`).
+(3) Equal-radius opposite-side asymmetric cost witness: there exist `K`, `R_KOZ > 0`, `r_deb`,
+strictly anisotropic `α > 1`, strictly asymmetric `c₁ < 0`, and two `ContinuousOn` KOZ-safe paths
+`r_left, r_right` on `[0, 1]` sharing endpoints that pass at equal Euclidean radius on opposite
+along-track sides of `r_deb` at `t = 1/2`, whose Euclidean midpoint violates `InKOZSafe`, and whose
+anisotropic asymmetric costs strictly separate (`0 < camAnisoCost α c₁ (r_left (1/2)) < camAnisoCost α c₁ (r_right (1/2))`). -/
+theorem target_3 : -- Part 1: Lossless Convexification Zero-Gap & Bang-Bang (Max-Min) Switching under Transversality
     (∀ (p_v : Vec3) (p_m m v_e T_min T_max : ℝ) (u_star : Vec3) (Γ_star : ℝ),
       0 < m → 0 < v_e → 0 < T_min → T_min ≤ T_max →
       p_v ≠ vecZero →
@@ -394,7 +396,7 @@ theorem target_3 : -- Part 1: Lossless Convexification Zero-Gap & Bang-Off-Bang 
       T_min ≤ vecNorm u_star ∧ vecNorm u_star ≤ T_max ∧
       (0 < switchingFunction p_v p_m m v_e → Γ_star = T_max) ∧
       (switchingFunction p_v p_m m v_e < 0 → Γ_star = T_min)) ∧
-    -- Part 2: Dual HJB Global Propellant Lower-Bound Certificate (across all homotopy classes)
+    -- Part 2: Dual HJB Global Propellant Lower-Bound Certificate (across all branches)
     (∀ (p : OrbitalParams) (K : KOZMatrix) (R_KOZ T : ℝ) (r_deb : ℝ → Vec3)
         (r₀ v₀ : Vec3) (m₀ : ℝ) (r_T v_T : Vec3) (V : ℝ → Vec3 → Vec3 → ℝ → ℝ)
         (V_max_T : ℝ),
@@ -403,31 +405,31 @@ theorem target_3 : -- Part 1: Lossless Convexification Zero-Gap & Bang-Off-Bang 
       (∀ m_T : ℝ, 0 < m_T → m_T ≤ m₀ → V T r_T v_T m_T ≤ V_max_T) →
       ∀ tr : RelTraj T,
         IsFeasibleCAMTraj p K R_KOZ T r_deb r₀ v₀ m₀ r_T v_T tr →
-        ContinuousOn (fun t => vecNorm (tr.u t)) (Set.Icc (0 : ℝ) T) →
         V 0 r₀ v₀ m₀ - V_max_T ≤ tr.m 0 - tr.m T) ∧
-    -- Part 3: Continuous Opposite-Side Bifurcation Witness with Coupled Asymmetric Cost
+    -- Part 3: Equal-Radius Opposite-Side Asymmetric Cost Witness (α > 1, c₁ < 0)
     (∃ (K : KOZMatrix) (R_KOZ : ℝ) (r_deb : Vec3)
         (r_left r_right : ℝ → Vec3) (α c₁ : ℝ),
-      0 < R_KOZ ∧ 0 < α ∧
+      0 < R_KOZ ∧ 1 < α ∧ c₁ < 0 ∧
       ContinuousOn r_left (Set.Icc (0 : ℝ) 1) ∧
       ContinuousOn r_right (Set.Icc (0 : ℝ) 1) ∧
       r_left 0 = r_right 0 ∧ r_left 1 = r_right 1 ∧
       (∀ t ∈ Set.Icc (0 : ℝ) 1, InKOZSafe K R_KOZ (r_left t) r_deb) ∧
       (∀ t ∈ Set.Icc (0 : ℝ) 1, InKOZSafe K R_KOZ (r_right t) r_deb) ∧
-      (0 < r_left (1 / 2) 0 - r_deb 0 ∧ r_right (1 / 2) 0 - r_deb 0 < 0) ∧
+      vecNormSq (vecSub (r_left (1 / 2)) r_deb) = vecNormSq (vecSub (r_right (1 / 2)) r_deb) ∧
+      (r_left (1 / 2) 1 - r_deb 1 < 0 ∧ 0 < r_right (1 / 2) 1 - r_deb 1) ∧
       ¬ InKOZSafe K R_KOZ (vecScale (1 / 2) (vecAdd (r_left (1 / 2)) (r_right (1 / 2)))) r_deb ∧
       0 < camAnisoCost α c₁ (r_left (1 / 2)) ∧
       camAnisoCost α c₁ (r_left (1 / 2)) < camAnisoCost α c₁ (r_right (1 / 2))) := by
   sorry
 
-/-- **Theorem 4.2 (Summary Conjunction: Tsiolkovsky Balance, Drift-Safety, Pointwise Lossless Convexification, and Dual-HJB Gap).**
+/-- **Corollary 4.1 (Summary Conjunction: Tsiolkovsky Balance, Drift-Safety, Pointwise Lossless Convexification, and Dual-HJB Gap).**
 Convenience conjunction combining: (1) Tsiolkovsky propellant balance (`T ≥ 0`, `SatisfiesPerturbedHCW`,
-`ContinuousOn` thrust norm); (2) passive drift-safety invariance (`R_KOZ ≥ 0`, `T ≥ 0`,
+`ContinuousOn` thrust norm); (2) passive drift-safety invariance (`R_KOZ ≥ 0`,
 `SatisfiesDriftBarrier` at all `t_f ∈ [0, T]`, `IsCoastingFrom`); (3) pointwise lossless
 convexification zero-gap on the relaxed second-order thrust cone (`m > 0`, `v_e > 0`,
 `0 < T_min ≤ T_max`, `p_v ≠ 0`, `IsRelaxedHamiltonianMax`); and (4) dual HJB optimality-gap comparison
 (`T ≥ 0`, `IsDualHJBCertificate`, terminal bound `V(T, r_T, v_T, m_T) ≤ V_max_T` for `0 < m_T ≤ m₀`,
-`IsFeasibleCAMTraj` and `ContinuousOn` thrust norm on `tr_alt`). -/
+`IsFeasibleCAMTraj` on `tr_alt`). -/
 theorem target_4 :
     -- 1. Perturbed HCW dynamics and Tsiolkovsky propellant balance
     (∀ (p : OrbitalParams) (T : ℝ) (tr : RelTraj T),
@@ -439,7 +441,7 @@ theorem target_4 :
       tr.m 0 - tr.m T ≤ p.T_max * T / p.v_e) ∧
     -- 2. Passive Drift-Safety Invariance under arbitrary thruster failure t_f ∈ [0, T]
     (∀ (p : OrbitalParams) (K : KOZMatrix) (R_KOZ T : ℝ) (r_deb : ℝ → Vec3) (tr : RelTraj T),
-      0 ≤ R_KOZ → 0 ≤ T →
+      0 ≤ R_KOZ →
       (∀ t_f ∈ Set.Icc (0 : ℝ) T, SatisfiesDriftBarrier p K R_KOZ T r_deb t_f (tr.r t_f) (tr.v t_f)) →
       ∀ t_f ∈ Set.Icc (0 : ℝ) T, ∀ coast : RelTraj T,
         IsCoastingFrom p T t_f tr coast →
@@ -459,24 +461,25 @@ theorem target_4 :
       (∀ m_T : ℝ, 0 < m_T → m_T ≤ m₀ → V T r_T v_T m_T ≤ V_max_T) →
       ∀ tr_alt : RelTraj T,
         IsFeasibleCAMTraj p K R_KOZ T r_deb r₀ v₀ m₀ r_T v_T tr_alt →
-        ContinuousOn (fun t => vecNorm (tr_alt.u t)) (Set.Icc (0 : ℝ) T) →
         (tr_num.m 0 - tr_num.m T) - (tr_alt.m 0 - tr_alt.m T) ≤
           (tr_num.m 0 - tr_num.m T) - (V 0 r₀ v₀ m₀ - V_max_T)) := by
   sorry
 
-/-- **Theorem 5.1 (Constructive Smooth Dual HJB Subsolution, Universal Global Δv Lower Bound, and 550 km LEO Certification).**
-(1) For `T ≥ 0` and `‖lam‖ ≤ 1`, the explicit closed-form smooth (C¹) function `explicitDualHJB p T lam a_ref`
-globally satisfies `IsDualHJBCertificate` without assuming an abstract value function.
+/-- **Theorem 5.1 (Directional Smooth Dual HJB Family, Trajectory-Adaptive Global Δv Lower Bound, and 550 km LEO Certification).**
+(1) For `T ≥ 0` and any unit-bounded direction `‖lam‖ ≤ 1`, the explicit closed-form smooth (`C^∞`)
+function `explicitDualHJB p T lam a_ref` globally satisfies `IsDualHJBCertificate`.
 (2) For `R_KOZ ≥ 0`, `T ≥ 0`, and any `tr` satisfying `SatisfiesPerturbedHCW p T tr` with
 `ContinuousOn (fun t => vecNorm (tr.u t)) (Set.Icc 0 T)` and terminal `InKOZSafe K R_KOZ (tr.r T) (r_deb T)`,
-both the universal global Δv lower bound `hcwDualDvLB ≤ Δv` and the corresponding Tsiolkovsky
-propellant lower bound hold across all continuous-thrust control profiles.
+selecting the trajectory-adaptive direction `lam(tr) = (r(T) - r_coast_T) / ‖r(T) - r_coast_T‖`
+inside `explicitDualHJB` and applying `target_3(2)` (equivalently taking the supremum over `‖lam‖ ≤ 1`
+or applying Duhamel's variation-of-constants triangle inequality) yields both `hcwDualDvLB ≤ Δv`
+and the corresponding Tsiolkovsky propellant lower bound across all continuous-thrust profiles.
 (3) Instantiation to the 550 km Starlink-altitude LEO conjunction parameters under the conservative
 3D J2 Jacobian + radial 2-body + SRP perturbation envelope (`n = 0.00109482 rad/s`, `T = 2869.5 s`,
 `δ_pert = 1.005e-5 m/s²`, `K.lamMax = 1`, `SatisfiesPerturbedHCW`, `ContinuousOn` thrust norm,
 unmaneuvered miss `≤ 45 m`, terminal `InKOZSafe` at `R_KOZ = 1000 m`): certifies
 `hcwDualDvLB > 0.043 m/s`, `Δv > 0.043 m/s`, and global optimality-gap ceiling
-`0.100387 - Δv < 0.058 m/s` relative to the external `pygmo` retrograde solution. -/
+`0.100747 - Δv < 0.058 m/s` relative to the converged numerical `pygmo` + SLSQP impulsive retrograde solution. -/
 theorem target_5 :
     (∀ (p : OrbitalParams) (K : KOZMatrix) (R_KOZ T : ℝ) (r_deb : ℝ → Vec3)
       (lam : Vec3) (a_ref : ℝ),
@@ -502,21 +505,24 @@ theorem target_5 :
       43 / 1000 < hcwDualDvLB p K 1000 (5739 / 2)
           (hcwCoastPos p.n (tr.r 0) (tr.v 0) (5739 / 2)) (r_deb (5739 / 2)) ∧
         43 / 1000 < ∫ t in (0 : ℝ)..(5739 / 2), vecNorm (tr.u t) / tr.m t ∧
-        100387 / 1000000 - (∫ t in (0 : ℝ)..(5739 / 2), vecNorm (tr.u t) / tr.m t) <
+        100747 / 1000000 - (∫ t in (0 : ℝ)..(5739 / 2), vecNorm (tr.u t) / tr.m t) <
           58 / 1000) := by
   sorry
 
-/-- **Theorem 6.1 (SCvx Outer-Convexification Safety Monotonicity, Trust-Region Feasibility, and Permanent Homotopy-Locking).**
+/-- **Theorem 6.1 (SCvx Outer-Convexification Safety Monotonicity, Trust-Region Feasibility, and Static 3D Anisotropic Sublevel-Barrier Trapping Proxy).**
 (1)-(2) For `R_KOZ ≥ 0` and a KOZ-safe reference `r_ref`, `InLinearizedKOZ` implies `InKOZSafe` and is convex.
 (3)-(5) Zero artificial infeasibility (`r_ref` is self-feasible for `R_KOZ ≥ 0`), perturbation-robust
 trust-region strict feasibility inside a ball of radius `ε / √λ_max` (`R_KOZ ≥ 0`, `ε ≥ 0`, clearance
 `≥ R_KOZ + ε`), and inductive multi-step SCvx safety invariance for all `k ∈ ℕ`.
 (6) Half-space obstruction: for `R_KOZ > 0` and KOZ-safe `r_ref`, any point with
 `⟨r_ref - r_deb, P (r - r_deb)⟩ ≤ 0` strictly violates `InLinearizedKOZ`.
-(7) Permanent multi-step trust-region homotopy-locking & dual-branch global escape (geometric model):
-for `R_KOZ > 0`, `-R_KOZ < c₁ < 0`, `α > 1 + 2(-c₁)/R_KOZ`, `δ_gap > 0` satisfying
-`2(-c₁)δ_gap + (α-1)δ_gap² < (α-1)R_KOZ² - 2(-c₁)R_KOZ`, and `Δ_tr < 2 δ_gap`, every sequence `r_seq`
-starting at `r_seq 0 1 > δ_gap` with spherical KOZ feasibility `R_KOZ² ≤ vecNormSq (r_seq k)` for all `k`,
+(7) Static 3D anisotropic cost-sublevel barrier trapping proxy and closed-form global minimizer
+(independent of `InLinearizedKOZ`, `KOZMatrix`, and HCW dynamics): for `R_KOZ > 0`, `-R_KOZ < c₁ < 0`,
+`α > 1 + 2(-c₁)/R_KOZ`, `δ_gap > 0` satisfying the basin non-vacuity inequality
+`2(-c₁)δ_gap + (α-1)δ_gap² < (α-1)R_KOZ² - 2(-c₁)R_KOZ` (identically equivalent to
+`camAnisoCost α c₁ ![0, R_KOZ, 0] < (-δ_gap - c₁)² + α(R_KOZ² - δ_gap²)`, ensuring the suboptimal
+starting basin is non-empty), and `Δ_tr < 2 δ_gap`, every sequence `r_seq` starting at
+`r_seq 0 1 > δ_gap` with spherical KOZ feasibility `R_KOZ² ≤ vecNormSq (r_seq k)` for all `k`,
 strict initial barrier-sublevel cap `camAnisoCost α c₁ (r_seq 0) < (-δ_gap - c₁)² + α(R_KOZ² - δ_gap²)`,
 monotone descent `camAnisoCost α c₁ (r_seq (k+1)) ≤ camAnisoCost α c₁ (r_seq k)`, and step bound
 `vecNorm (vecSub (r_seq (k+1)) (r_seq k)) ≤ Δ_tr` remains permanently trapped at `r_seq k 1 > δ_gap`
@@ -568,16 +574,16 @@ theorem target_6 :
         camAnisoCost α c₁ (r_seq k)) := by
   sorry
 
-/-- **Theorem 7.1 (Summary Conjunction: LEO/GEO Drift-Safety, Lossless Convexification, Dual HJB, and SCvx Homotopy Escape).**
+/-- **Corollary 7.1 (7-Way Summary Conjunction: LEO/GEO Drift-Safety, Lossless Convexification, Dual HJB, and Anisotropic Sublevel-Barrier Trapping).**
 Convenience 7-way conjunction uniting: (1) passive drift-safety invariance (`target_2`); (2) pointwise
-lossless convexification zero-gap (`target_3`); (3) explicit constructive smooth dual HJB certificate
-(`target_5`); (4) universal global Δv lower bound (`target_5`); (5) 550 km Starlink LEO certification
-under `δ_pert = 1.005e-5 m/s²` (`target_5`); (6) inductive multi-step SCvx outer-convexification
-safety (`target_6`); and (7) permanent multi-step trust-region homotopy-locking with certified
-dual-branch global escape (`target_6`). -/
+lossless convexification zero-gap (`target_3`); (3) explicit directional smooth dual HJB certificate
+(`target_5`); (4) trajectory-adaptive universal global Δv lower bound (`target_5`); (5) 550 km Starlink
+LEO certification under `δ_pert = 1.005e-5 m/s²` (`target_5`); (6) inductive multi-step SCvx
+outer-convexification safety (`target_6`); and (7) static 3D anisotropic sublevel-barrier trapping
+with certified global minimizer `r_star = ![0, -R_KOZ, 0]` (`target_6`). -/
 theorem target_7 :
     (∀ (p : OrbitalParams) (K : KOZMatrix) (R_KOZ T : ℝ) (r_deb : ℝ → Vec3) (tr : RelTraj T),
-      0 ≤ R_KOZ → 0 ≤ T →
+      0 ≤ R_KOZ →
       (∀ t_f ∈ Set.Icc 0 T, SatisfiesDriftBarrier p K R_KOZ T r_deb t_f (tr.r t_f) (tr.v t_f)) →
       ∀ t_f ∈ Set.Icc 0 T, ∀ (coast : RelTraj T),
         IsCoastingFrom p T t_f tr coast → ∀ t ∈ Set.Icc t_f T, InKOZSafe K R_KOZ (coast.r t) (r_deb t)) ∧
@@ -602,7 +608,7 @@ theorem target_7 :
       kozDist K (hcwCoastPos p.n (tr.r 0) (tr.v 0) (5739 / 2)) (r_deb (5739 / 2)) ≤ 45 →
       InKOZSafe K 1000 (tr.r (5739 / 2)) (r_deb (5739 / 2)) →
       let Δv := ∫ t in (0 : ℝ)..(5739 / 2), vecNorm (tr.u t) / tr.m t;
-      43 / 1000 < Δv ∧ 100387 / 1000000 - Δv < 58 / 1000) ∧
+      43 / 1000 < Δv ∧ 100747 / 1000000 - Δv < 58 / 1000) ∧
     (∀ (K : KOZMatrix) (R_KOZ : ℝ) (r_deb : Vec3) (r_seq : ℕ → Vec3),
       0 ≤ R_KOZ → InKOZSafe K R_KOZ (r_seq 0) r_deb →
       (∀ k : ℕ, InLinearizedKOZ K R_KOZ (r_seq k) r_deb (r_seq (k + 1))) →

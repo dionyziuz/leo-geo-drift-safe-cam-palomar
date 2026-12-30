@@ -3,7 +3,8 @@
   "software_stack": {
     "tudatpy_version": "1.1.0",
     "pygmo_version": "2.19.7",
-    "propagator": "RK4 fixed-step (20 s), Earth spherical harmonics (2,0) J2 + Sun cannonball SRP"
+    "propagator": "RK4 fixed-step (9.565 s, exact 300 steps to TCA = 2869.5 s), Earth spherical harmonics (2,0) J2 + Sun cannonball SRP with Earth occultation",
+    "optimizer": "pygmo DE (35 gen, pop 18, seed 42) + SciPy SLSQP boundary polish"
   },
   "orbital_parameters": {
     "altitude_km": 550.0,
@@ -20,55 +21,82 @@
     "delta_j2_scalar_mps2": 3.2995e-06,
     "delta_pert_scalar_mps2": 3.4005e-06,
     "delta_j2_3d_jacobian_mps2": 9.4257e-06,
-    "delta_2body_radial_mps2": 5.190e-07,
+    "delta_2body_radial_mps2": 5.1903e-07,
     "delta_pert_3d_envelope_mps2": 1.005e-05,
-    "hcw_gronwall_tube_scalar_at_tca_m": 758.166
+    "hcw_gronwall_tube_3d_envelope_at_tca_m": 2240.74,
+    "hcw_gronwall_full_barrier_3d_envelope_at_tca_m": 3240.74
   },
   "unmaneuvered_baseline": {
     "min_miss_distance_m": 45.0,
-    "time_of_min_miss_s": 2880.0,
+    "time_of_min_miss_s": 2869.5,
+    "dist_at_nominal_tca_m": 45.0,
     "koz_violated": true
   },
-  "pygmo_homotopy_branches": {
-    "homotopy_prograde": {
+  "along_track_branches": {
+    "branch_prograde": {
+      "raw_de_dv_norm_mps": 0.108453,
+      "raw_de_min_miss_m": 1002.517,
+      "slsqp_converged": true,
       "dv_lvlh_mps": [
-        0.039092,
-        0.111154,
-        -0.010494
+        0.036068,
+        0.097528,
+        -7.9e-05
       ],
-      "dv_norm_mps": 0.118294,
-      "coasting_min_miss_m": 1167.157,
-      "time_of_min_miss_s": 2880.0,
+      "dv_norm_mps": 0.103984,
+      "coasting_min_miss_m": 1000.0,
+      "time_of_min_miss_s": 2869.5646,
+      "dist_at_nominal_tca_m": 1021.746,
       "koz_cleared": true,
-      "propellant_hall_g": 1.9124,
-      "propellant_chem_g": 13.6357
+      "propellant_hall_g": 1.681,
+      "propellant_chem_g": 11.9862,
+      "max_lvlh_excursion_m": 1036.33,
+      "max_lvlh_residual_mps2": 4.677e-06
     },
-    "homotopy_retrograde": {
+    "branch_retrograde": {
+      "raw_de_dv_norm_mps": 0.115012,
+      "raw_de_min_miss_m": 1076.265,
+      "slsqp_converged": true,
       "dv_lvlh_mps": [
-        -0.02983,
-        -0.095828,
-        -0.002172
+        -0.03384,
+        -0.094894,
+        6.6e-05
       ],
-      "dv_norm_mps": 0.100387,
-      "coasting_min_miss_m": 1022.102,
-      "time_of_min_miss_s": 2880.0,
+      "dv_norm_mps": 0.100747,
+      "coasting_min_miss_m": 1000.0,
+      "time_of_min_miss_s": 2869.4378,
+      "dist_at_nominal_tca_m": 1020.479,
       "koz_cleared": true,
-      "propellant_hall_g": 1.6229,
-      "propellant_chem_g": 11.5716
+      "propellant_hall_g": 1.6287,
+      "propellant_chem_g": 11.6131,
+      "max_lvlh_excursion_m": 1004.08,
+      "max_lvlh_residual_mps2": 4.4679e-06
     }
   },
+  "branch_comparison": {
+    "dv_diff_mps": 0.003237,
+    "retrograde_savings_pct": 3.11,
+    "prograde_excess_penalty_pct": 3.21,
+    "hall_diff_g": 0.0523,
+    "chem_diff_g": 0.3731
+  },
   "selected_optimal_drift_safe_cam": {
-    "branch": "homotopy_retrograde",
+    "branch": "branch_retrograde",
+    "raw_de_dv_norm_mps": 0.115012,
+    "raw_de_min_miss_m": 1076.265,
+    "slsqp_converged": true,
     "dv_lvlh_mps": [
-      -0.02983,
-      -0.095828,
-      -0.002172
+      -0.03384,
+      -0.094894,
+      6.6e-05
     ],
-    "dv_norm_mps": 0.100387,
-    "coasting_min_miss_m": 1022.102,
-    "time_of_min_miss_s": 2880.0,
+    "dv_norm_mps": 0.100747,
+    "coasting_min_miss_m": 1000.0,
+    "time_of_min_miss_s": 2869.4378,
+    "dist_at_nominal_tca_m": 1020.479,
     "koz_cleared": true,
-    "propellant_hall_g": 1.6229,
-    "propellant_chem_g": 11.5716
+    "propellant_hall_g": 1.6287,
+    "propellant_chem_g": 11.6131,
+    "max_lvlh_excursion_m": 1004.08,
+    "max_lvlh_residual_mps2": 4.4679e-06
   }
 }

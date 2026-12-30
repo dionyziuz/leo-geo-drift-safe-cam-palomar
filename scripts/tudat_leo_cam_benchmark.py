@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Tudat + Pygmo LEO Starlink-Altitude (550 km) Conjunction & Drift-Safe CAM Benchmark.
+"""Tudat + Pygmo + SLSQP LEO Starlink-Altitude (550 km) Conjunction & Drift-Safe CAM Benchmark.
 
 Propagates a realistic 550 km LEO conjunction scenario under Earth spherical-harmonic J2
-gravity + Solar Radiation Pressure (SRP) using `tudatpy 1.1.0`, optimizes a fuel-optimal
-passively drift-safe Collision Avoidance Maneuver (CAM) with `pygmo 2.19.7`, compares
-pass-left vs. pass-right homotopy branches, and writes `tudat_benchmark_baseline.json`.
+gravity + Solar Radiation Pressure (SRP) using `tudatpy 1.1.0`, discovers both along-track
+branches with `pygmo 2.19.7` Differential Evolution, polishes each branch to the exact
+1000.0 m KOZ boundary with `scipy.optimize.minimize` (SLSQP), measures exact osculating-LVLH
+nonlinear perturbation residuals, and writes `data/tudat_benchmark_baseline.json`.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from typing import Dict, Tuple
 
 import numpy as np
 import pygmo as pg
+from scipy.optimize import minimize
 from tudatpy.astro import element_conversion
 from tudatpy.dynamics import environment_setup, propagation_setup, simulator
 from tudatpy.interface import spice
@@ -86,7 +88,7 @@ def propagate_body(
     initial_state: np.ndarray,
     t0: float,
     t1: float,
-    step: float = 10.0,
+    step: float = 9.565,
 ) -> Tuple[np.ndarray, np.ndarray]:
     """Propagates a single body under Earth J2 spherical harmonics + Sun SRP in Tudat."""
     accel_settings = {
@@ -98,7 +100,9 @@ def propagate_body(
     accel_models = propagation_setup.create_acceleration_models(
         bodies, accel_settings, [body_name], ["Earth"]
     )
-    termination = propagation_setup.propagator.time_termination(t1)
+    termination = propagation_setup.propagator.time_termination(
+        t1, terminate_exactly_on_final_condition=True
+    )
     integrator = propagation_setup.integrator.runge_kutta_fixed_step(
         time_step=step if t1 >= t0 else -abs(step),
         coefficient_set=propagation_setup.integrator.CoefficientSets.rk_4,
@@ -119,6 +123,54 @@ def propagate_body(
     return times, states
 
 
+def min_miss_hermite(
+    sc_times: np.ndarray,
+    sc_states: np.ndarray,
+    deb_times: np.ndarray,
+    deb_states: np.ndarray,
+) -> Tuple[float, float]:
+    """Continuous-time closest approach via cubic Hermite interpolation around discrete min."""
+    if len(sc_times) == len(deb_times) and np.allclose(sc_times, deb_times):
+        rel_pos = sc_states[:, :3] - deb_states[:, :3]
+        rel_vel = sc_states[:, 3:] - deb_states[:, 3:]
+    else:
+        deb_pos = np.column_stack([
+            np.interp(sc_times, deb_times, deb_states[:, i]) for i in range(3)
+        ])
+        deb_vel = np.column_stack([
+            np.interp(sc_times, deb_times, deb_states[:, i + 3]) for i in range(3)
+        ])
+        rel_pos = sc_states[:, :3] - deb_pos
+        rel_vel = sc_states[:, 3:] - deb_vel
+
+    dists = np.linalg.norm(rel_pos, axis=1)
+    idx = int(np.argmin(dists))
+    best_d = float(dists[idx])
+    best_t = float(sc_times[idx])
+    s = np.linspace(0.0, 1.0, 4001)
+    h00 = 2.0 * s**3 - 3.0 * s**2 + 1.0
+    h10 = s**3 - 2.0 * s**2 + s
+    h01 = -2.0 * s**3 + 3.0 * s**2
+    h11 = s**3 - s**2
+    for j in range(max(0, idx - 1), min(len(sc_times) - 1, idx + 1)):
+        t_a, t_b = sc_times[j], sc_times[j + 1]
+        h = t_b - t_a
+        if h <= 0.0:
+            continue
+        pts = (
+            h00[:, None] * rel_pos[j]
+            + h10[:, None] * (h * rel_vel[j])
+            + h01[:, None] * rel_pos[j + 1]
+            + h11[:, None] * (h * rel_vel[j + 1])
+        )
+        ds = np.linalg.norm(pts, axis=1)
+        k = int(np.argmin(ds))
+        if ds[k] < best_d:
+            best_d = float(ds[k])
+            best_t = float(t_a + s[k] * h)
+    return best_d, best_t
+
+
 def eval_miss_distance(
     bodies,
     sc_state0: np.ndarray,
@@ -126,10 +178,11 @@ def eval_miss_distance(
     deb_states: np.ndarray,
     dv_lvlh: np.ndarray,
     t0: float,
+    t_tca: float,
     t_end: float,
     step: float,
-) -> Tuple[float, float, np.ndarray]:
-    """Applies impulsive LVLH Δv at t0, coasts with u=0 under J2+SRP, returns min miss distance."""
+) -> Tuple[float, float, float]:
+    """Applies impulsive LVLH Δv at t0, coasts with u=0 under J2+SRP, returns continuous min miss."""
     r0 = sc_state0[:3]
     v0 = sc_state0[3:]
     r_hat, t_hat, c_hat = lvlh_basis(r0, v0)
@@ -139,18 +192,54 @@ def eval_miss_distance(
     state_burn[3:] += dv_inertial
 
     sc_times, sc_states = propagate_body(bodies, "Spacecraft", state_burn, t0, t_end, step=step)
-    # Interpolate debris states onto sc_times if grids differ slightly
-    if len(sc_times) == len(deb_times) and np.allclose(sc_times, deb_times):
-        rel_pos = sc_states[:, :3] - deb_states[:, :3]
-    else:
-        deb_interp = np.column_stack([
-            np.interp(sc_times, deb_times, deb_states[:, i]) for i in range(3)
-        ])
-        rel_pos = sc_states[:, :3] - deb_interp
+    min_dist, t_min = min_miss_hermite(sc_times, sc_states, deb_times, deb_states)
+    idx_tca = int(np.argmin(np.abs(sc_times - t_tca)))
+    idx_deb = int(np.argmin(np.abs(deb_times - t_tca)))
+    dist_at_tca = float(np.linalg.norm(sc_states[idx_tca, :3] - deb_states[idx_deb, :3]))
+    return min_dist, t_min - t0, dist_at_tca
 
-    dists = np.linalg.norm(rel_pos, axis=1)
-    idx_min = int(np.argmin(dists))
-    return float(dists[idx_min]), float(sc_times[idx_min] - t0), rel_pos[idx_min]
+
+def measure_lvlh_residual(
+    bodies,
+    sc_state0: np.ndarray,
+    t_ref_fine: np.ndarray,
+    s_ref_fine: np.ndarray,
+    dv_lvlh: np.ndarray,
+    t0: float,
+    t_tca: float,
+    step_fine: float,
+    mean_motion: float,
+) -> Tuple[float, float]:
+    """Measures max osculating-LVLH excursion and nonlinear residual ||r̈_LVLH - a_HCW|| on [t0, t_tca]."""
+    r_hat0, t_hat0, c_hat0 = lvlh_basis(sc_state0[:3], sc_state0[3:])
+    state_burn = sc_state0.copy()
+    state_burn[3:] += dv_lvlh[0] * r_hat0 + dv_lvlh[1] * t_hat0 + dv_lvlh[2] * c_hat0
+    t_man, s_man = propagate_body(bodies, "Spacecraft", state_burn, t0, t_tca, step=step_fine)
+    if len(t_man) != len(t_ref_fine) or not np.allclose(t_man, t_ref_fine):
+        s_man = np.column_stack([
+            np.interp(t_ref_fine, t_man, s_man[:, i]) for i in range(6)
+        ])
+
+    r_lvlh = np.zeros((len(t_ref_fine), 3))
+    for k in range(len(t_ref_fine)):
+        rh, th, ch = lvlh_basis(s_ref_fine[k, :3], s_ref_fine[k, 3:])
+        dr = s_man[k, :3] - s_ref_fine[k, :3]
+        r_lvlh[k] = [np.dot(dr, rh), np.dot(dr, th), np.dot(dr, ch)]
+
+    dt = step_fine
+    v_lvlh = (r_lvlh[2:] - r_lvlh[:-2]) / (2.0 * dt)
+    a_lvlh = (r_lvlh[2:] - 2.0 * r_lvlh[1:-1] + r_lvlh[:-2]) / (dt**2)
+    r_mid = r_lvlh[1:-1]
+    n = mean_motion
+    a_hcw = np.column_stack([
+        3.0 * n**2 * r_mid[:, 0] + 2.0 * n * v_lvlh[:, 1],
+        -2.0 * n * v_lvlh[:, 0],
+        -(n**2) * r_mid[:, 2],
+    ])
+    d_pert = a_lvlh - a_hcw
+    max_excursion = float(np.max(np.linalg.norm(r_lvlh, axis=1)))
+    max_residual = float(np.max(np.linalg.norm(d_pert, axis=1)))
+    return max_excursion, max_residual
 
 
 class DriftSafeCAMProblem:
@@ -162,6 +251,7 @@ class DriftSafeCAMProblem:
         deb_times: np.ndarray,
         deb_states: np.ndarray,
         t0: float,
+        t_tca: float,
         t_end: float,
         step: float,
         dv_bounds: Tuple[Tuple[float, float, float], Tuple[float, float, float]],
@@ -171,6 +261,7 @@ class DriftSafeCAMProblem:
         self.deb_times = deb_times
         self.deb_states = deb_states
         self.t0 = t0
+        self.t_tca = t_tca
         self.t_end = t_end
         self.step = step
         self.lb = list(dv_bounds[0])
@@ -182,9 +273,8 @@ class DriftSafeCAMProblem:
         dv_norm = float(np.linalg.norm(dv))
         min_dist, _, _ = eval_miss_distance(
             _BODIES, self.sc_state0, self.deb_times, self.deb_states,
-            dv, self.t0, self.t_end, self.step
+            dv, self.t0, self.t_tca, self.t_end, self.step
         )
-        # Exact penalty enforcing R_KOZ clearance with small safety margin
         violation = max(0.0, self.r_koz - min_dist)
         penalty = 1.0e4 * (violation / self.r_koz) ** 2 + (50.0 if violation > 0.0 else 0.0)
         return [dv_norm + penalty]
@@ -203,9 +293,10 @@ def main() -> None:
     mean_motion = math.sqrt(mu_earth / (SMA ** 3))
     t_orb = 2.0 * math.pi / mean_motion
     t0 = 0.0
-    t_tca = 0.5 * t_orb          # ~0.5 orbit lead time before conjunction (~2869 s)
-    t_end = 0.65 * t_orb         # full conjunction window through TCA + post-TCA drift
-    step = 20.0                  # RK4 fixed step (s)
+    t_tca = 2869.5               # exact 5739 / 2 s (0.5 * T_orb = 2869.4964 s)
+    step = 9.565                 # t_tca / 300 exact RK4 steps (hits t0 and t_tca cleanly)
+    t_end = 390 * step           # 3730.35 s (0.65 * T_orb)
+    step_fine = 0.9565           # t_tca / 3000 for osculating-LVLH residual measurement
 
     # 1. Construct spacecraft nominal state at t_tca (550 km circular, 53 deg inclination)
     sc_kep_tca = np.array([
@@ -220,12 +311,11 @@ def main() -> None:
     r_hat, t_hat, c_hat = lvlh_basis(sc_state_tca[:3], sc_state_tca[3:])
     deb_state_tca = sc_state_tca.copy()
     deb_state_tca[:3] = sc_state_tca[:3] + 45.0 * r_hat
-    # Crossing orbit at ~25 deg relative azimuth (realistic LEO conjunction ~3.2 km/s rel speed)
     v_mag = np.linalg.norm(sc_state_tca[3:])
     cross_angle = math.radians(25.0)
     deb_state_tca[3:] = v_mag * (math.cos(cross_angle) * t_hat + math.sin(cross_angle) * c_hat)
 
-    # 3. Back-propagate both spacecraft and debris from t_tca to maneuver epoch t0
+    # 3. Back-propagate both spacecraft and debris from t_tca to exact maneuver epoch t0 = 0.0
     _, sc_back = propagate_body(bodies, "Spacecraft", sc_state_tca, t_tca, t0, step=step)
     _, deb_back = propagate_body(bodies, "Debris", deb_state_tca, t_tca, t0, step=step)
     sc_state0 = sc_back[0]
@@ -233,63 +323,110 @@ def main() -> None:
 
     # 4. Forward-propagate debris & unmaneuvered spacecraft over [t0, t_end]
     deb_times, deb_states = propagate_body(bodies, "Debris", deb_state0, t0, t_end, step=step)
-    unman_min_dist, unman_t_min, _ = eval_miss_distance(
-        bodies, sc_state0, deb_times, deb_states, np.zeros(3), t0, t_end, step=step
+    unman_min_dist, unman_t_min, unman_dist_tca = eval_miss_distance(
+        bodies, sc_state0, deb_times, deb_states, np.zeros(3), t0, t_tca, t_end, step=step
     )
 
-    # 5. Estimate empirical differential J2 + SRP perturbation bound δ_pert (m/s^2)
-    #    Solar radiation pressure differential: Δ(Cr*A/m) * P_sun (P_sun ≈ 4.56e-6 N/m^2)
+    # Pre-propagate fine unmaneuvered reference on [t0, t_tca] for LVLH residual checks
+    t_ref_fine, s_ref_fine = propagate_body(
+        bodies, "Spacecraft", sc_state0, t0, t_tca, step=step_fine
+    )
+
+    # 5. Analytical differential J2 + 2-body + SRP perturbation bounds
     p_sun = 4.56e-6
     delta_srp = abs((SC_CR * SC_AREA / SC_MASS) - (DEB_CR * DEB_AREA / DEB_MASS)) * p_sun
-    #    Differential J2 over ~1 km separation:
-    #    - Scalar estimate: 3 * J2 * mu * R_E^2 / a^5 * R_KOZ (~3.2995e-6 m/s^2)
-    #    - Exact 3D J2 Jacobian spectral norm over |phi| <= 53 deg + radial 2-body remainder
-    #      + SRP margin (~1.005e-5 m/s^2, used in Lean Bounty.target_5 Part 3)
     j2 = 1.08263e-3
     delta_j2 = 3.0 * j2 * mu_earth * (R_EARTH ** 2) / (SMA ** 5) * R_KOZ
     delta_pert = delta_srp + delta_j2
     delta_j2_3d_jac = 9.4257e-6
     delta_2body_rad = 3.0 * mu_earth / (SMA ** 4) * (R_KOZ ** 2)
     delta_pert_3d_envelope = 1.005e-5
-    #    Analytical HCW Grönwall tube at t_tca: (δ / (2 n^2)) (exp(2 n τ) - 1)
-    hcw_tube_tca = (delta_pert / (2.0 * mean_motion ** 2)) * (
+    hcw_tube_3d_tca = (delta_pert_3d_envelope / (2.0 * mean_motion ** 2)) * (
         math.exp(2.0 * mean_motion * t_tca) - 1.0
     )
 
-    # 6. Pygmo global optimization for BOTH homotopy branches:
-    #    Branch A (Pass-Pos / Prograde Δv_t ≥ 0) vs. Branch B (Pass-Neg / Retrograde Δv_t ≤ 0)
-    results_branches: Dict[str, Dict[str, float]] = {}
+    # 6. Pygmo DE global branch discovery + SciPy SLSQP local boundary polish for BOTH branches
+    results_branches: Dict[str, Dict[str, object]] = {}
     for branch_name, bounds in [
-        ("homotopy_prograde", ((-1.0, 0.0, -1.0), (1.0, 2.0, 1.0))),
-        ("homotopy_retrograde", ((-1.0, -2.0, -1.0), (1.0, 0.0, 1.0))),
+        ("branch_prograde", ((-1.0, 0.0, -1.0), (1.0, 2.0, 1.0))),
+        ("branch_retrograde", ((-1.0, -2.0, -1.0), (1.0, 0.0, 1.0))),
     ]:
         udp = DriftSafeCAMProblem(
-            sc_state0, deb_times, deb_states, t0, t_end, step, bounds, R_KOZ
+            sc_state0, deb_times, deb_states, t0, t_tca, t_end, step, bounds, R_KOZ
         )
         prob = pg.problem(udp)
         algo = pg.algorithm(pg.de(gen=35, seed=42))
         pop = pg.population(prob, size=18, seed=42)
         pop = algo.evolve(pop)
-        best_dv = np.array(pop.champion_x, dtype=float)
-        min_dist, t_min, _ = eval_miss_distance(
-            bodies, sc_state0, deb_times, deb_states, best_dv, t0, t_end, step=step
+        de_dv = np.array(pop.champion_x, dtype=float)
+        de_min_dist, _, _ = eval_miss_distance(
+            bodies, sc_state0, deb_times, deb_states, de_dv, t0, t_tca, t_end, step=step
+        )
+
+        # Local SLSQP polish driving coasting minimum miss distance onto exact R_KOZ = 1000.0 m
+        slsqp_bounds = list(zip(bounds[0], bounds[1]))
+        res = minimize(
+            lambda x: float(np.linalg.norm(x)),
+            de_dv,
+            method="SLSQP",
+            bounds=slsqp_bounds,
+            constraints=[{
+                "type": "ineq",
+                "fun": lambda x: eval_miss_distance(
+                    bodies, sc_state0, deb_times, deb_states,
+                    np.asarray(x, dtype=float), t0, t_tca, t_end, step=step
+                )[0] - R_KOZ,
+            }],
+            options={"ftol": 1e-9, "eps": 1e-5, "maxiter": 200},
+        )
+        best_dv = np.array(res.x, dtype=float)
+        min_dist, t_min, dist_tca = eval_miss_distance(
+            bodies, sc_state0, deb_times, deb_states, best_dv, t0, t_tca, t_end, step=step
+        )
+        max_exc, max_res = measure_lvlh_residual(
+            bodies, sc_state0, t_ref_fine, s_ref_fine,
+            best_dv, t0, t_tca, step_fine, mean_motion
         )
         dv_norm = float(np.linalg.norm(best_dv))
         dm_hall_g = SC_MASS * (1.0 - math.exp(-dv_norm / (ISP_HALL * G0))) * 1000.0
         dm_chem_g = SC_MASS * (1.0 - math.exp(-dv_norm / (ISP_CHEM * G0))) * 1000.0
         results_branches[branch_name] = {
+            "raw_de_dv_norm_mps": round(float(np.linalg.norm(de_dv)), 6),
+            "raw_de_min_miss_m": round(float(de_min_dist), 3),
+            "slsqp_converged": bool(res.success),
             "dv_lvlh_mps": [round(float(v), 6) for v in best_dv],
             "dv_norm_mps": round(dv_norm, 6),
-            "coasting_min_miss_m": round(min_dist, 3),
-            "time_of_min_miss_s": round(t_min, 2),
-            "koz_cleared": bool(min_dist >= R_KOZ),
+            "coasting_min_miss_m": round(min_dist, 4),
+            "time_of_min_miss_s": round(t_min, 4),
+            "dist_at_nominal_tca_m": round(dist_tca, 3),
+            "koz_cleared": bool(min_dist >= R_KOZ - 1e-4),
             "propellant_hall_g": round(dm_hall_g, 4),
             "propellant_chem_g": round(dm_chem_g, 4),
+            "max_lvlh_excursion_m": round(max_exc, 2),
+            "max_lvlh_residual_mps2": float(f"{max_res:.4e}"),
         }
+
+    pro_dv = float(results_branches["branch_prograde"]["dv_norm_mps"])
+    ret_dv = float(results_branches["branch_retrograde"]["dv_norm_mps"])
+    branch_comparison = {
+        "dv_diff_mps": round(pro_dv - ret_dv, 6),
+        "retrograde_savings_pct": round((pro_dv - ret_dv) / pro_dv * 100.0, 2),
+        "prograde_excess_penalty_pct": round((pro_dv - ret_dv) / ret_dv * 100.0, 2),
+        "hall_diff_g": round(
+            float(results_branches["branch_prograde"]["propellant_hall_g"])
+            - float(results_branches["branch_retrograde"]["propellant_hall_g"]),
+            4,
+        ),
+        "chem_diff_g": round(
+            float(results_branches["branch_prograde"]["propellant_chem_g"])
+            - float(results_branches["branch_retrograde"]["propellant_chem_g"]),
+            4,
+        ),
+    }
 
     best_branch = min(
         results_branches.items(),
-        key=lambda kv: kv[1]["dv_norm_mps"] if kv[1]["koz_cleared"] else 1e9,
+        key=lambda kv: float(kv[1]["dv_norm_mps"]) if kv[1]["koz_cleared"] else 1e9,
     )
 
     out = {
@@ -297,7 +434,11 @@ def main() -> None:
         "software_stack": {
             "tudatpy_version": "1.1.0",
             "pygmo_version": pg.__version__,
-            "propagator": "RK4 fixed-step (20 s), Earth spherical harmonics (2,0) J2 + Sun cannonball SRP",
+            "propagator": (
+                "RK4 fixed-step (9.565 s, exact 300 steps to TCA = 2869.5 s), "
+                "Earth spherical harmonics (2,0) J2 + Sun cannonball SRP with Earth occultation"
+            ),
+            "optimizer": "pygmo DE (35 gen, pop 18, seed 42) + SciPy SLSQP boundary polish",
         },
         "orbital_parameters": {
             "altitude_km": ALTITUDE / 1e3,
@@ -305,7 +446,7 @@ def main() -> None:
             "inclination_deg": INC_DEG,
             "mean_motion_rad_s": round(mean_motion, 8),
             "orbital_period_s": round(t_orb, 2),
-            "lead_time_tca_s": round(t_tca, 2),
+            "lead_time_tca_s": t_tca,
             "window_duration_s": round(t_end, 2),
             "r_koz_m": R_KOZ,
         },
@@ -316,14 +457,17 @@ def main() -> None:
             "delta_j2_3d_jacobian_mps2": delta_j2_3d_jac,
             "delta_2body_radial_mps2": float(f"{delta_2body_rad:.4e}"),
             "delta_pert_3d_envelope_mps2": delta_pert_3d_envelope,
-            "hcw_gronwall_tube_scalar_at_tca_m": round(hcw_tube_tca, 3),
+            "hcw_gronwall_tube_3d_envelope_at_tca_m": round(hcw_tube_3d_tca, 2),
+            "hcw_gronwall_full_barrier_3d_envelope_at_tca_m": round(R_KOZ + hcw_tube_3d_tca, 2),
         },
         "unmaneuvered_baseline": {
-            "min_miss_distance_m": round(unman_min_dist, 3),
-            "time_of_min_miss_s": round(unman_t_min, 2),
+            "min_miss_distance_m": round(unman_min_dist, 4),
+            "time_of_min_miss_s": round(unman_t_min, 4),
+            "dist_at_nominal_tca_m": round(unman_dist_tca, 4),
             "koz_violated": bool(unman_min_dist < R_KOZ),
         },
-        "pygmo_homotopy_branches": results_branches,
+        "along_track_branches": results_branches,
+        "branch_comparison": branch_comparison,
         "selected_optimal_drift_safe_cam": {
             "branch": best_branch[0],
             **best_branch[1],
