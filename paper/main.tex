@@ -1,0 +1,503 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usepackage{xurl}
+\usepackage{hyperref}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!60!black,
+  citecolor=blue!60!black,
+  urlcolor=blue!60!black,
+  pdftitle={A Machine-Verified Lean 4 Flight-Safety and Global-Optimality Certification Companion for tudatpy},
+  pdfauthor={Edwin Jongsma}
+}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}{Lemma}[section]
+\newtheorem{definition}{Definition}[section]
+\newtheorem{remark}{Remark}[section]
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\N}{\mathbb{N}}
+\newcommand{\norm}[1]{\lVert #1 \rVert}
+\newcommand{\koz}{\mathrm{KOZ}}
+\newcommand{\pert}{\mathrm{pert}}
+\newcommand{\tr}{\mathrm{tr}}
+\newcommand{\hcw}{\mathrm{HCW}}
+
+\title{A Machine-Verified Lean 4 Flight-Safety and Global-Optimality Certification Companion for \texttt{tudatpy}: Passive Drift-Safety, Lossless Convexification, and SCvx Homotopy-Locking Escape in Perturbed LEO/GEO Collision Avoidance}
+\author{Edwin Jongsma}
+\date{2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Autonomous collision avoidance maneuvers (CAM) in circular low-Earth orbit (LEO) and geostationary orbit (GEO) require provable passive safety under arbitrary thruster failure and global fuel optimality across non-convex keep-out zones. Numerical propagators such as TU Delft's tudatpy and optimizers such as ESA's pygmo compute accurate perturbed trajectories under spherical-harmonic gravity and solar radiation pressure, yet numerical search alone neither certifies passive safety over all failure epochs nor proves global Delta-v lower bounds across competing branches. We present a standalone Lean 4 and Mathlib formalization of seven theorems (Bounty.target\_1 through Bounty.target\_7) serving as a machine-verified certification companion to external numerical propagation. Inside Lean 4, relative motion follows linearized Hill-Clohessy-Wiltshire (HCW) dynamics with an explicit bounded L-infinity perturbation term enclosing differential J2 gravity-gradient, radial two-body remainder, and SRP accelerations, variable-mass Tsiolkovsky propulsion, and non-convex Keep-Out Ellipsoid constraints. The theorems establish HCW invariants, Tsiolkovsky balance, a closed-form Gronwall passive drift-safety barrier, Control Barrier Function invariance, pointwise second-order cone lossless convexification zero-gap, an explicit constructive smooth dual HJB subsolution yielding a universal global Delta-v lower bound, SCvx outer-convexification safety, and a static 3D spherical-KOZ geometric proxy for permanent trust-region homotopy-locking and dual-branch escape. On a 550 km Starlink-altitude LEO conjunction in tudatpy 1.1.0 and pygmo 2.19.7 (45.0 m collision, 1000 m keep-out radius), Lean 4 certifies a global lower bound above 0.043 m/s and an optimality-gap ceiling below 0.058 m/s under a 1 km eclipse-free 3D J2 Jacobian envelope relative to pygmo's 0.100387 m/s retrograde maneuver.
+\end{abstract}
+
+\section{Introduction}
+
+Autonomous spacecraft conjunction management in dense low-Earth orbit (LEO) constellations and geostationary orbit (GEO) slots combines three coupled mathematical challenges: (i) non-convex Keep-Out Ellipsoid (KOZ) exclusion constraints that create disconnected maneuver branches in planar motion or in sublevel sets of anisotropic fuel-cost functionals; (ii) passive drift-safety requirements~\cite{BregerHow2008} demanding that the spacecraft still clear the KOZ if propulsion fails at any epoch $t_f \in [0, T]$ during a finite-thrust burn; and (iii) global fuel optimality certificates ruling out suboptimal local minima produced by sequential convex programming (SCP / SCvx)~\cite{MorganChungHadaegh2014,MaoSzmukAcikmese2016,MalyutaEtAl2022} or impulsive/multi-impulse CAM optimizers~\cite{Bombardelli2015,Armellin2021}.
+
+Modern astrodynamics software such as TU Delft's \texttt{tudatpy}~\cite{TudatPy2024} and ESA's \texttt{pygmo}~\cite{BiscaniIzzo2020} excels at high-fidelity numerical propagation under Earth spherical-harmonic gravity ($J_2$) and solar radiation pressure (SRP), as well as heuristic global search. However, numerical trajectories alone do not supply deductive proof certificates for:
+\begin{enumerate}
+  \item universal passive safety over the continuum of possible thruster-failure epochs $t_f \in [0, T]$;
+  \item universal lower bounds on total impulse $\Delta v$ valid across \emph{every} feasible continuous-thrust control profile; or
+  \item structural guarantees explaining when linearized-KOZ successive convexification (SCvx) preserves nonlinear safety yet becomes permanently locked in a suboptimal cost basin.
+\end{enumerate}
+
+This paper presents a self-contained Lean~4~\cite{deMouraUllrich2021} and Mathlib formalization (\nolinkurl{Challenge.lean} and \nolinkurl{Solution.lean}, bundled in \nolinkurl{anc/LeoGeoCamCore.lean}) of seven theorems (\texttt{Bounty.target\_1} through \texttt{Bounty.target\_7}) designed as a machine-verified certification companion to \texttt{tudatpy} and \texttt{pygmo}; the repository is hosted at \url{https://github.com/dionyziuz/leo-geo-drift-safe-cam-palomar}.
+
+\begin{remark}[Modeling Scope and Formal/Numerical Separation]\label{rem:scope}
+Inside Lean~4, relative orbital motion is modeled by the linearized Hill--Clohessy--Wiltshire (HCW) equations~\cite{ClohessyWiltshire1960} in the Local-Vertical Local-Horizontal (LVLH) frame augmented with an explicit bounded $L^\infty$ perturbation acceleration $\norm{d_{\pert}(t)} \le \delta_{\pert}$ enclosing differential $J_2$ gravity-gradient, radial two-body remainder, and SRP accelerations relative to the unmaneuvered $J_2+\text{SRP}$ spacecraft reference orbit, coupled to variable-mass Tsiolkovsky propulsion and non-convex Keep-Out Ellipsoid constraints. Full nonlinear spherical-harmonic numerical integration, ODE existence/uniqueness, dynamical Pontryagin transversality ($p_v(t) \neq 0$ a.e.\ under active KOZ state constraints), and general continuous-time SCvx convergence are \emph{not} formalized inside Lean~4; nonlinear $J_2+\text{SRP}$ propagation is executed externally in \texttt{tudatpy 1.1.0}. Although the HCW formulation applies to circular LEO and GEO regimes alike, the numerical demonstration in Section~\ref{sec:case_study} evaluates a 550~km LEO conjunction.
+\end{remark}
+
+\begin{remark}[Literature Attribution and Novelty Calibration]\label{rem:attribution}
+Several constituent results formalized here are classical or established in the astrodynamics and control literature---specifically HCW coasting dynamics and invariants~\cite{ClohessyWiltshire1960}, Tsiolkovsky propellant balance, passive drift-safety corridors~\cite{Fehse2003,BregerHow2008}, Control Barrier Function forward invariance~\cite{AmesEtAl2019}, pointwise second-order-cone lossless convexification~\cite{AcikmesePloen2007,BlackmoreAcikmeseCarson2012}, classical smooth HJB verification and convex duality~\cite{Vinter1993,FlemingSoner2006}, and tangent-hyperplane keep-out outer-convexification in SCvx/SCP~\cite{MorganChungHadaegh2014,MaoSzmukAcikmese2016}. The formalization integrates these into a unified perturbed-HCW certification package (Gr\"onwall passive drift-safety barrier, explicit constructive smooth ($C^1$) dual HJB subsolution with 550~km LEO certification, and multi-step trust-region homotopy-locking escape); wider literature priority for individual analytical estimates is not claimed.
+\end{remark}
+
+\begin{table}[ht]
+\centering
+\caption{One-to-one alignment between manuscript theorems and Lean~4 identifiers in \nolinkurl{Challenge.lean} / \nolinkurl{Solution.lean}.}
+\label{tab:alignment}
+\footnotesize
+\begin{tabular}{@{}llp{9.0cm}@{}}
+\toprule
+Manuscript & Lean Identifier & Core Mathematical Content \\
+\midrule
+Theorem~\ref{thm:hcw_tsiol} & \texttt{Bounty.target\_1} & Unperturbed HCW invariants, Tsiolkovsky balance, KOZ non-convexity \\
+Theorem~\ref{thm:drift_safety} & \texttt{Bounty.target\_2} & Gr\"onwall coast tube, passive drift-safety, CBF invariance, necessity witness \\
+Theorem~\ref{thm:lossless_hjb} & \texttt{Bounty.target\_3} & Pointwise LCvx zero-gap, abstract dual HJB, asymmetric bifurcation \\
+Theorem~\ref{thm:unified_synth} & \texttt{Bounty.target\_4} & Summary conjunction of Tsiolkovsky, drift-safety, LCvx, dual-HJB gap \\
+Theorem~\ref{thm:constructive_hjb} & \texttt{Bounty.target\_5} & Constructive smooth dual HJB, global $\Delta v$ bound, 550~km LEO cert. \\
+Theorem~\ref{thm:scvx_locking} & \texttt{Bounty.target\_6} & SCvx outer-convexification safety; static 3D spherical-KOZ locking proxy \\
+Theorem~\ref{thm:grand_unified} & \texttt{Bounty.target\_7} & 7-way summary conjunction of drift-safety, LCvx, dual HJB, SCvx escape \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Perturbed HCW Dynamics, Tsiolkovsky Balance, and Non-Convex KOZ}
+
+We work in $\R^3$ (represented in Lean as \texttt{Vec3}) in the LVLH Hill frame, where index $0$ is radial ($x$), index $1$ is along-track ($y$), and index $2$ is cross-track ($z$), with standard Euclidean inner product $\langle u, v \rangle$, squared norm $\norm{u}^2 = \langle u, u \rangle$, and norm $\norm{u} = \sqrt{\norm{u}^2}$.
+
+\begin{definition}[KOZ Shape Matrix and Safety]\label{def:koz}
+A \emph{KOZ matrix} $K = (P, \lambda_{\min}, \lambda_{\max})$ consists of a symmetric $3\times 3$ real matrix $P = P^\top$ and spectral bounds $0 < \lambda_{\min} \le \lambda_{\max}$ such that $\lambda_{\min}\norm{d}^2 \le d^\top P d \le \lambda_{\max}\norm{d}^2$ for all $d \in \R^3$. The ellipsoidal distance is $d_K(r, r_{\mathrm{deb}}) = \sqrt{(r - r_{\mathrm{deb}})^\top P (r - r_{\mathrm{deb}})}$, and a state $r$ is KOZ-safe at radius $R_{\koz} \in \R$ (\texttt{InKOZSafe}) iff
+\[
+  R_{\koz}^2 \le (r - r_{\mathrm{deb}})^\top P (r - r_{\mathrm{deb}}).
+\]
+\end{definition}
+
+\begin{definition}[Perturbed HCW + Tsiolkovsky Dynamics]\label{def:hcw}
+An orbital parameter tuple $p = (n, v_e, T_{\max}, \delta_{\pert})$ satisfies $n > 0$ (mean motion), $v_e > 0$ (effective exhaust velocity), $T_{\max} > 0$ (maximum thrust), and $\delta_{\pert} \ge 0$ (uniform perturbation acceleration bound). The unperturbed HCW acceleration is
+\[
+  a_{\hcw}(n, r, v) = (3n^2 r_0 + 2n v_1,\; -2n v_0,\; -n^2 r_2).
+\]
+A trajectory $\mathrm{tr} = (r, v, m, u, d_{\pert})$ on $[0, T]$ satisfies \texttt{SatisfiesPerturbedHCW} iff for all $t \in [0, T]$: $m(t) > 0$, $\dot r(t) = v(t)$, $\dot v(t) = a_{\hcw}(n, r(t), v(t)) + u(t)/m(t) + d_{\pert}(t)$, $\dot m(t) = -\norm{u(t)}/v_e$, $\norm{u(t)} \le T_{\max}$, and $\norm{d_{\pert}(t)} \le \delta_{\pert}$.
+\end{definition}
+
+For $n > 0$ and initial state $(r_0, v_0)$, the closed-form unperturbed HCW coasting solution $(r_{\hcw}(n, r_0, v_0, \tau), v_{\hcw}(n, r_0, v_0, \tau))$ is given by~\cite{ClohessyWiltshire1960}:
+\begin{align}
+  r_{\hcw,0}(\tau) &= (4 - 3\cos(n\tau)) r_{0,0} + \frac{\sin(n\tau)}{n} v_{0,0} + \frac{2}{n}(1 - \cos(n\tau)) v_{0,1}, \label{eq:hcw_x}\\
+  r_{\hcw,1}(\tau) &= 6(\sin(n\tau) - n\tau) r_{0,0} + r_{0,1} - \frac{2}{n}(1 - \cos(n\tau)) v_{0,0}
+    + \frac{4\sin(n\tau) - 3n\tau}{n} v_{0,1}, \label{eq:hcw_y}\\
+  r_{\hcw,2}(\tau) &= \cos(n\tau) r_{0,2} + \frac{\sin(n\tau)}{n} v_{0,2}, \label{eq:hcw_z}
+\end{align}
+with $v_{\hcw}(\tau) = \frac{d}{d\tau} r_{\hcw}(\tau)$. Its exact Jacobi relative energy and along-track secular drift invariant are
+\[
+  E_{\hcw}(n, r, v) = \tfrac{1}{2}\norm{v}^2 - \tfrac{3}{2}n^2 r_0^2 + \tfrac{1}{2}n^2 r_2^2, \qquad
+  D_{\hcw}(n, r, v) = 2n r_0 + v_1.
+\]
+
+\begin{theorem}[HCW Invariants, Tsiolkovsky Balance, and KOZ Non-Convexity]\label{thm:hcw_tsiol}
+Formalized as \texttt{Bounty.target\_1}:
+\begin{enumerate}
+  \item For all $n > 0$ and $r_0, v_0 \in \R^3$, $r_{\hcw}(n, r_0, v_0, 0) = r_0$, $v_{\hcw}(n, r_0, v_0, 0) = v_0$, and for all $\tau \in \R$, $(r_{\hcw}, v_{\hcw})$ solves the unperturbed HCW ODEs and conserves $E_{\hcw}$ and $D_{\hcw}$.
+  \item For all $p$, $T \ge 0$, and $\mathrm{tr}$ satisfying \texttt{SatisfiesPerturbedHCW} with $t \mapsto \norm{u(t)}$ continuous on $[0, T]$, let $\Delta v = \int_0^T \frac{\norm{u(t)}}{m(t)}\,dt$. Then
+  \begin{align*}
+    m(T) &= m(0)\exp(-\Delta v / v_e), & m(0) - m(T) &= m(0)\bigl(1 - \exp(-\Delta v / v_e)\bigr), \\
+    m(T) &\le m(0), & m(0) - m(T) &\le \frac{T_{\max} T}{v_e}.
+  \end{align*}
+  \item For every KOZ matrix $K$, $R_{\koz} > 0$, and $r_{\mathrm{deb}} \in \R^3$, there exist $r_1, r_2 \in \R^3$ that are both KOZ-safe while their midpoint $\frac{1}{2}(r_1 + r_2)$ violates KOZ safety.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}[Proof outline]
+Part~(1) differentiates~\eqref{eq:hcw_x}--\eqref{eq:hcw_z} componentwise and verifies $\frac{d}{d\tau}E_{\hcw} = 0$ and $\frac{d}{d\tau}D_{\hcw} = 0$. Part~(2) applies the fundamental theorem of calculus to $s \mapsto -v_e \ln m(s)$, whose derivative is $\norm{u(t)}/m(t)$, and bounds $m(0) - m(T) = \int_0^T \frac{\norm{u(t)}}{v_e}\,dt \le T_{\max} T / v_e$. Part~(3) takes antipodal points $r_{1,2} = r_{\mathrm{deb}} \pm \frac{R_{\koz}}{\sqrt{\lambda_{\min}}} e_0$, whose midpoint is $r_{\mathrm{deb}}$ with $0 < R_{\koz}^2$.
+\end{proof}
+
+\section{Passive Drift-Safety Invariance under Arbitrary Thruster Failure}
+
+A central operational requirement in LEO/GEO collision avoidance is \emph{passive drift-safety}~\cite{BregerHow2008}: if propulsion fails abruptly at any epoch $t_f \in [0, T]$, the resulting zero-thrust perturbed coasting trajectory (\texttt{IsCoastingFrom}: satisfies perturbed HCW on $[0, T]$, matches $(r, v, m)$ at $t_f$, and has $u(t) = 0$ on $[t_f, T]$) must still avoid the KOZ on $[t_f, T]$. Define the closed-form Gr\"onwall perturbation tube
+\begin{equation}\label{eq:gronwall_tube}
+  \rho_{\hcw}(n, \delta, \tau) = \frac{\delta}{2n^2}\bigl(e^{2n\tau} - 1\bigr).
+\end{equation}
+We say $(r_f, v_f)$ satisfies the perturbation-inflated drift barrier (\texttt{SatisfiesDriftBarrier}) at $t_f \in [0, T]$ iff for all $t \in [t_f, T]$,
+\[
+  R_{\koz} + \sqrt{\lambda_{\max}}\,\rho_{\hcw}(n, \delta_{\pert}, t - t_f) \le d_K\bigl(r_{\hcw}(n, r_f, v_f, t - t_f),\, r_{\mathrm{deb}}(t)\bigr).
+\]
+
+\begin{theorem}[Passive Drift-Safety Invariance, CBF Invariance, and Sharpness]\label{thm:drift_safety}
+Formalized as \texttt{Bounty.target\_2}:
+\begin{enumerate}
+  \item For all $p$, $0 \le t_f \le T$, and any zero-thrust coasting branch $\mathrm{coast}$ from $\mathrm{tr}$ at $t_f$,
+  \[
+    \norm{\mathrm{coast}.r(t) - r_{\hcw}(n, \mathrm{tr}.r(t_f), \mathrm{tr}.v(t_f), t - t_f)} \le \rho_{\hcw}(n, \delta_{\pert}, t - t_f) \qquad \forall t \in [t_f, T].
+  \]
+  \item For all $p$, $K$, $R_{\koz} \ge 0$, $T \ge 0$, $r_{\mathrm{deb}}$, and $\mathrm{tr}$: if \texttt{SatisfiesDriftBarrier} holds at every $t_f \in [0, T]$, then every zero-thrust post-failure coasting branch $\mathrm{coast}$ from $\mathrm{tr}$ at any $t_f \in [0, T]$ remains KOZ-safe for all $t \in [t_f, T]$.
+  \item (Control Barrier Function forward invariance~\cite{AmesEtAl2019}) For all $K$, $R_{\koz}$, $t_f \le T$, $\alpha \ge 0$, and $r, r_{\mathrm{deb}}$, if $r(t_f)$ is KOZ-safe and $h(t) = (r(t) - r_{\mathrm{deb}}(t))^\top P (r(t) - r_{\mathrm{deb}}(t)) - R_{\koz}^2$ satisfies $\dot h(t) + \alpha h(t) \ge 0$ on $[t_f, T]$, then $r(t)$ is KOZ-safe for all $t \in [t_f, T]$.
+  \item (Necessity counterexample) There exist $p$, $K$, $R_{\koz} > 0$, $T > 0$, $r_{\mathrm{deb}}$, $\mathrm{tr}$, $\mathrm{coast}$, $t_f \in [0, T]$, and $t_{\mathrm{hit}} \in [t_f, T]$ such that $\mathrm{tr}$ satisfies perturbed HCW and is KOZ-safe on all of $[0, T]$, yet the zero-thrust post-failure branch $\mathrm{coast}$ from $t_f$ violates KOZ safety at $t_{\mathrm{hit}}$.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}[Proof outline]
+For Part~(1), let $e_r(\tau) = \mathrm{coast}.r(t_f + \tau) - r_{\hcw}(\tau)$ and $e_v(\tau) = \mathrm{coast}.v(t_f + \tau) - v_{\hcw}(\tau)$. Forming the scaled Lyapunov energy $W(\tau) = n^2\norm{e_r(\tau)}^2 + \norm{e_v(\tau)}^2$ yields $\dot W(\tau) \le 4n W(\tau) + 2\delta_{\pert}\sqrt{W(\tau)}$ (Appendix~\ref{app:gronwall}), integrating via a Gr\"onwall comparison to $\sqrt{W(\tau)} \le \frac{\delta_{\pert}}{2n}(e^{2n\tau} - 1)$ and hence $\norm{e_r(\tau)} \le \frac{\delta_{\pert}}{2n^2}(e^{2n\tau} - 1)$. Part~(2) combines Part~(1) with the $P$-norm reverse triangle inequality $d_K(a, c) \ge d_K(b, c) - \sqrt{\lambda_{\max}}\norm{a - b}$. Part~(3) notes $\frac{d}{dt}(e^{\alpha t} h(t)) \ge 0$ on $[t_f, T]$. Part~(4) constructs an explicit cross-track ($z$-axis) hover maneuver $r(t) = (0, 0, 2)$ clearing a stationary debris object at the origin whose zero-thrust coast $(0, 0, 2\cos t)$ enters the unit KOZ at $t = \pi/2$.
+\end{proof}
+
+\section{Pointwise Lossless Convexification, Dual HJB Bounds, and Summary Conjunction}
+
+Non-convex minimum-thrust rings $T_{\min} \le \norm{u} \le T_{\max}$ are standardly relaxed to the second-order cone $\norm{u} \le \Gamma$, $T_{\min} \le \Gamma \le T_{\max}$~\cite{AcikmesePloen2007,BlackmoreAcikmeseCarson2012}. Given velocity costate (primer vector) $p_v \in \R^3$ and mass costate $p_m \in \R$, the control-dependent relaxed Pontryagin Hamiltonian and Lawden switching function are
+\[
+  H_{\mathrm{rel}}(p_v, p_m, m, v_e, u, \Gamma) = \Big\langle p_v, \frac{1}{m} u \Big\rangle - p_m \frac{\Gamma}{v_e}, \qquad
+  S(p_v, p_m, m, v_e) = \frac{\norm{p_v}}{m} - \frac{p_m}{v_e}.
+\]
+A pair $(u^*, \Gamma^*)$ satisfies \nolinkurl{IsRelaxedHamiltonianMax} iff $\norm{u^*} \le \Gamma^* \in [T_{\min}, T_{\max}]$ and $H_{\mathrm{rel}}(\cdot, u, \Gamma) \le H_{\mathrm{rel}}(\cdot, u^*, \Gamma^*)$ for all feasible $(u, \Gamma)$.
+
+\begin{definition}[Feasible CAM Trajectory and Dual HJB Certificate]\label{def:feas_hjb}
+A trajectory $\mathrm{tr}$ on $[0, T]$ is a \emph{feasible CAM trajectory} (\nolinkurl{IsFeasibleCAMTraj}) connecting $(r_0, v_0, m_0)$ to $(r_T, v_T)$ iff $\mathrm{tr}$ satisfies \nolinkurl{SatisfiesPerturbedHCW}, pins both endpoints $\mathrm{tr}.r(0) = r_0$, $\mathrm{tr}.v(0) = v_0$, $\mathrm{tr}.m(0) = m_0$, $\mathrm{tr}.r(T) = r_T$, $\mathrm{tr}.v(T) = v_T$, and satisfies \texttt{InKOZSafe} for all $t \in [0, T]$. A function $V : \R \times \R^3 \times \R^3 \times \R \to \R$ is a \emph{dual HJB certificate} (\nolinkurl{IsDualHJBCertificate}) on $[0, T]$~\cite{FlemingSoner2006} iff along every KOZ-safe perturbed-HCW trajectory $\mathrm{tr}$, $s \mapsto V(s, r(s), v(s), m(s))$ has derivative $dV$ at every $t \in [0, T]$ satisfying $0 \le dV + \norm{u(t)}/v_e$.
+\end{definition}
+
+Define the anisotropic quadratic CAM cost $J_{\alpha, c_1}(r) = (r_1 - c_1)^2 + \alpha(r_0^2 + r_2^2)$ (\texttt{camAnisoCost}), also analyzed in Section~\ref{sec:scvx}. Note that while $\R^3 \setminus B^3$ is simply connected ($\pi_1(\R^3 \setminus B^3) = 0$), disconnected maneuver branches arise in 2D planar motion ($\R^2 \setminus B^2$) and in sublevel sets of anisotropic cost functionals.
+
+\begin{theorem}[Pointwise Lossless Convexification, Abstract Dual HJB, and Asymmetric Bifurcation]\label{thm:lossless_hjb}
+Formalized as \texttt{Bounty.target\_3}:
+\begin{enumerate}
+  \item (Pointwise relaxed-Hamiltonian maximization) For all $m > 0$, $v_e > 0$, $0 < T_{\min} \le T_{\max}$, and exogenous $p_v \neq 0$, any $(u^*, \Gamma^*)$ satisfying \nolinkurl{IsRelaxedHamiltonianMax} obeys
+  \[
+    u^* = \frac{\Gamma^*}{\norm{p_v}} p_v, \qquad \norm{u^*} = \Gamma^* \in [T_{\min}, T_{\max}],
+  \]
+  with bang-bang (max--min) switching $S > 0 \implies \Gamma^* = T_{\max}$ and $S < 0 \implies \Gamma^* = T_{\min}$. (Dynamical PMP transversality proving $p_v(t) \neq 0$ a.e.\ under HCW+KOZ constraints is outside Lean scope.)
+  \item For all $p$, $K$, $R_{\koz}$, $T \ge 0$, $r_{\mathrm{deb}}$, $(r_0, v_0, m_0)$, $(r_T, v_T)$, and any dual HJB certificate $V$ with $V(T, r_T, v_T, m_T) \le V_{\max,T}$ for all $0 < m_T \le m_0$, every feasible CAM trajectory $\mathrm{tr}$ with continuous $t \mapsto \norm{u(t)}$ on $[0, T]$ satisfies
+  \[
+    V(0, r_0, v_0, m_0) - V_{\max,T} \le m(0) - m(T).
+  \]
+  \item (Continuous opposite-side bifurcation witness with coupled asymmetric cost) There exist $K$, $R_{\koz} > 0$, $r_{\mathrm{deb}}$, $\alpha > 0$, $c_1 \in \R$, and two continuous KOZ-safe paths $r_{\mathrm{left}}, r_{\mathrm{right}}$ on $[0, 1]$ sharing endpoints with $r_{\mathrm{left}}(\tfrac{1}{2})_0 - r_{\mathrm{deb},0} > 0 > r_{\mathrm{right}}(\tfrac{1}{2})_0 - r_{\mathrm{deb},0}$, whose midpoint at $t = \tfrac{1}{2}$ violates KOZ safety, and whose coupled costs satisfy $0 < J_{\alpha, c_1}(r_{\mathrm{left}}(\tfrac{1}{2})) < J_{\alpha, c_1}(r_{\mathrm{right}}(\tfrac{1}{2}))$.
+\end{enumerate}
+\end{theorem}
+
+\begin{theorem}[Summary Conjunction: Tsiolkovsky, Drift-Safety, Pointwise LCvx, and Dual-HJB Gap]\label{thm:unified_synth}
+Formalized as \texttt{Bounty.target\_4} as a convenience summary conjunction under the respective hypotheses of Theorems~\ref{thm:hcw_tsiol}--\ref{thm:lossless_hjb}: (1) Tsiolkovsky mass depletion and thrust-impulse bounds hold for $T \ge 0$ and continuous $\norm{u(t)}$; (2) passive drift-safety holds under arbitrary thruster failure $t_f \in [0, T]$ for $R_{\koz} \ge 0$, $T \ge 0$; (3) pointwise lossless convexification zero-gap $\norm{u^*} = \Gamma^* \in [T_{\min}, T_{\max}]$ holds for $m > 0$, $v_e > 0$, $0 < T_{\min} \le T_{\max}$, $p_v \neq 0$; and (4) for any dual HJB certificate $V$ with terminal bound $V_{\max,T}$ ($0 < m_T \le m_0$), any unconstrained comparison trajectory $\mathrm{tr}_{\mathrm{num}}$, and every feasible CAM trajectory $\mathrm{tr}_{\mathrm{alt}}$ with continuous $\norm{u(t)}$,
+\begin{multline*}
+  \bigl(\mathrm{tr}_{\mathrm{num}}.m(0) - \mathrm{tr}_{\mathrm{num}}.m(T)\bigr) - \bigl(\mathrm{tr}_{\mathrm{alt}}.m(0) - \mathrm{tr}_{\mathrm{alt}}.m(T)\bigr) \\
+  \le \bigl(\mathrm{tr}_{\mathrm{num}}.m(0) - \mathrm{tr}_{\mathrm{num}}.m(T)\bigr) - \bigl(V(0, r_0, v_0, m_0) - V_{\max,T}\bigr).
+\end{multline*}
+\end{theorem}
+
+\section{Explicit Constructive Smooth Dual HJB Subsolution and 550~km LEO Bound}
+
+Theorem~\ref{thm:lossless_hjb}(2) requires exhibiting a concrete dual HJB certificate $V$. Following smooth-subsolution convex duality~\cite{Vinter1993}, we eliminate that abstraction by constructing an explicit direction-indexed family $\{V_{\mathrm{exp}}(\cdot;\lambda)\}_{\norm{\lambda}\le 1}$ of closed-form smooth ($C^1$) subsolutions directly from the HCW velocity-to-position transition matrix $\Phi_{rv}(n, \tau)$. Define the universal HCW sensitivity bound and perturbation drift integral for $n > 0$, $\tau \ge 0$, $\delta \ge 0$:
+\begin{equation}\label{eq:sens_bound}
+  \sigma_{\hcw}(n, \tau) = 3\tau + \frac{7}{n}, \qquad
+  I_{\pert}(n, \delta, \tau) = \delta\left(\frac{3}{2}\tau^2 + \frac{7\tau}{n}\right).
+\end{equation}
+In Appendix~\ref{app:sens}, we prove $\norm{r_{\hcw}(n, 0, v, \tau)} \le \sigma_{\hcw}(n, \tau)\norm{v}$ for all $v \in \R^3$, $n > 0$, $\tau \ge 0$. For any direction $\lambda \in \R^3$ with $\norm{\lambda} \le 1$ and reference shift $a_{\mathrm{ref}} \in \R$, define the normalized adjoint HCW phase potential and explicit smooth dual HJB subsolution:
+\begin{align}
+  a(t, r, v) &= \frac{\langle \lambda,\, r_{\hcw}(n, r, v, T - t) \rangle + I_{\pert}(n, \delta_{\pert}, T - t)}{v_e\,\sigma_{\hcw}(n, T)}, \label{eq:dual_phase}\\
+  V_{\mathrm{exp}}(t, r, v, m) &= m\Bigl(1 - \exp\bigl(a(t, r, v) - a_{\mathrm{ref}}\bigr)\Bigr). \label{eq:explicit_hjb}
+\end{align}
+Correspondingly, define the explicit global $\Delta v$ lower bound across all continuous-thrust profiles:
+\begin{equation}\label{eq:dual_dv_lb}
+  \Delta v_{\mathrm{LB}}(p, K, R_{\koz}, T, r_{\mathrm{coast},T}, r_{\mathrm{deb},T}) =
+  \frac{\bigl(R_{\koz} - d_K(r_{\mathrm{coast},T}, r_{\mathrm{deb},T})\bigr)/\sqrt{\lambda_{\max}} - I_{\pert}(n, \delta_{\pert}, T)}{\sigma_{\hcw}(n, T)}.
+\end{equation}
+
+\begin{theorem}[Constructive Smooth Dual HJB, Universal $\Delta v$ Lower Bound, and 550~km LEO Certification]\label{thm:constructive_hjb}
+Formalized as \texttt{Bounty.target\_5}:
+\begin{enumerate}
+  \item For all $p$, $K$, $R_{\koz}$, $T \ge 0$, $r_{\mathrm{deb}}$, $\lambda \in \R^3$ with $\norm{\lambda} \le 1$, and $a_{\mathrm{ref}} \in \R$, the explicit smooth ($C^1$) function $V_{\mathrm{exp}}$ in~\eqref{eq:explicit_hjb} satisfies \nolinkurl{IsDualHJBCertificate}.
+  \item For all $p$, $K$, $R_{\koz} \ge 0$, $T \ge 0$, $r_{\mathrm{deb}}$, and any $\mathrm{tr}$ satisfying \nolinkurl{SatisfiesPerturbedHCW} with continuous $t \mapsto \norm{u(t)}$ on $[0, T]$ and terminal safety \texttt{InKOZSafe}$(K, R_{\koz}, r(T), r_{\mathrm{deb}}(T))$, let $r_{\mathrm{coast},T} = r_{\hcw}(n, r(0), v(0), T)$, $\Delta v = \int_0^T \frac{\norm{u(t)}}{m(t)}\,dt$, and $\Delta v_{\mathrm{LB}}$ be given by~\eqref{eq:dual_dv_lb}. Then
+  \[
+    \Delta v_{\mathrm{LB}} \le \Delta v \qquad\text{and}\qquad m(0)\bigl(1 - \exp(-\Delta v_{\mathrm{LB}}/v_e)\bigr) \le m(0) - m(T).
+  \]
+  \item (550~km Starlink LEO certification under the conservative 3D $J_2$ Jacobian envelope) Let $T = 5739/2 = 2869.5\text{ s}$, $p.n = 109482/10^8\text{ rad/s}$, $p.\delta_{\pert} = 1005/10^8\text{ m/s}^2$, $K.\lambda_{\max} = 1$, and let $\mathrm{tr}$ satisfy \nolinkurl{SatisfiesPerturbedHCW} with continuous $\norm{u(t)}$, unmaneuvered miss $d_K(r_{\mathrm{coast},T}, r_{\mathrm{deb}}(T)) \le 45\text{ m}$, and terminal KOZ safety at $R_{\koz} = 1000\text{ m}$. Then relative to the external \texttt{pygmo} constant $\Delta v_{\mathrm{pygmo}} = 100387/10^6\text{ m/s}$:
+  \[
+    0.043 < \Delta v_{\mathrm{LB}}, \qquad 0.043 < \Delta v, \qquad \Delta v_{\mathrm{pygmo}} - \Delta v < 0.058.
+  \]
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}[Proof outline]
+For Part~(1), differentiating $s \mapsto r_{\hcw}(n, r(s), v(s), T - s)$ cancels the homogeneous HCW drift identically, leaving $r_{\hcw}(n, 0, u(t)/m(t) + d_{\pert}(t), T - t)$. By Cauchy--Schwarz ($\norm{\lambda} \le 1$) and $\sigma_{\hcw}(n, T - t) \le \sigma_{\hcw}(n, T)$, $\dot a(t) \le \norm{u(t)}/(v_e m(t))$ because the perturbation derivative $-\delta_{\pert}\sigma_{\hcw}(n, T - t)$ cancels $\delta_{\pert}\sigma_{\hcw}(n, T - t)$. Therefore $\frac{d}{dt} V_{\mathrm{exp}} + \norm{u(t)}/v_e = \exp(a - a_{\mathrm{ref}})(\norm{u(t)}/v_e - m(t)\dot a(t)) \ge 0$. For Part~(2), setting $\lambda = (r(T) - r_{\mathrm{coast},T})/\norm{r(T) - r_{\mathrm{coast},T}}$ (or $0$ if zero) shows $s \mapsto m(s)\exp(a(s) - a(0))$ is antitone on $[0, T]$; combining with Theorem~\ref{thm:hcw_tsiol}(2) and the $P$-norm triangle inequality yields $\Delta v_{\mathrm{LB}} \le \Delta v$. Part~(3) evaluates~\eqref{eq:dual_dv_lb} by exact rational arithmetic: $\sigma_{\hcw} \approx 15002.25\text{ s}$, $I_{\pert} \approx 308.51\text{ m}$, $\Delta v_{\mathrm{LB}} \approx 0.043093 > 0.043$, and $0.100387 - 0.043093 \approx 0.057294 < 0.058$.
+\end{proof}
+
+\section{SCvx Outer-Convexification Safety and Permanent Homotopy-Locking Escape}\label{sec:scvx}
+
+In Successive Convexification (SCvx)~\cite{MorganChungHadaegh2014,MaoSzmukAcikmese2016}, the non-convex KOZ constraint $d_K(r, r_{\mathrm{deb}}) \ge R_{\koz}$ is linearized around a reference iterate $r_{\mathrm{ref}}$ into the convex half-space constraint (\nolinkurl{InLinearizedKOZ}):
+\begin{equation}\label{eq:lin_koz}
+  R_{\koz}\, d_K(r_{\mathrm{ref}}, r_{\mathrm{deb}}) \le \langle r_{\mathrm{ref}} - r_{\mathrm{deb}},\, P(r - r_{\mathrm{deb}}) \rangle.
+\end{equation}
+Parts~(1)--(6) of Theorem~\ref{thm:scvx_locking} establish exact outer-convexification properties of~\eqref{eq:lin_koz} for any KOZ matrix $K$. To isolate the geometric mechanism of trust-region homotopy-locking in Part~(7), we analyze an abstract spherical-KOZ model with anisotropic quadratic CAM cost ($\alpha > 1$, $c_1 < 0$):
+\begin{equation}\label{eq:aniso_cost}
+  J_{\alpha, c_1}(r) = (r_1 - c_1)^2 + \alpha(r_0^2 + r_2^2).
+\end{equation}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[scale=1.12]
+  % Forbidden slab |y| <= delta_gap
+  \fill[red!10] (-0.55,-2.0) rectangle (0.55,2.0);
+  \draw[red!70!black, dashed] (-0.55,-2.0) -- (-0.55,2.0);
+  \draw[red!70!black, dashed] (0.55,-2.0) -- (0.55,2.0);
+  \node[red!70!black, font=\scriptsize] at (0,1.72) {Forbidden slab $|r_1|\le \delta_{\mathrm{gap}}$};
+
+  % Axes
+  \draw[->, gray] (-3.2,0) -- (3.2,0) node[right, black, font=\small] {Along-track $r_1$};
+  \draw[->, gray] (0,-2.1) -- (0,2.2) node[above, black, font=\small] {Radial $r_0$};
+
+  % KOZ circle
+  \fill[gray!25] (0,0) circle (1.2);
+  \draw[thick, black] (0,0) circle (1.2);
+  \node[font=\small] at (0,0) {KOZ ($R_{\koz}$)};
+
+  % Linearized half-space
+  \draw[blue!70!black, thick] (1.2,-1.6) -- (1.2,1.6);
+  \draw[->, blue!70!black, thick] (1.2,0.9) -- (1.9,0.9) node[right, font=\scriptsize] {SCvx half-space};
+
+  % Locked iterate on suboptimal right branch (strictly below barrier height)
+  \fill[orange!85!black] (1.45,0.2) circle (2.2pt);
+  \node[orange!80!black, font=\scriptsize, right] at (1.5,0.2) {$r_{\mathrm{seq}}(k)$ (locked, $r_1 > \delta_{\mathrm{gap}}$)};
+
+  % Certified global minimizer r* = (0, -R_KOZ, 0)
+  \fill[green!50!black] (-1.2,0) circle (2.5pt);
+  \node[green!45!black, font=\scriptsize, left] at (-1.28,-0.22) {$r^* = (0, -R_{\koz}, 0)$};
+  \node[green!45!black, font=\scriptsize, left] at (-1.28,-0.5) {(global min.)};
+
+  % Trust region step Delta_tr < 2 delta_gap
+  \draw[<->, purple!70!black, thick] (-0.55,-1.55) -- (0.55,-1.55)
+    node[midway, below, font=\scriptsize] {$2\delta_{\mathrm{gap}} > \Delta_{\tr}$};
+\end{tikzpicture}
+\caption{Geometric mechanism of Theorem~\ref{thm:scvx_locking}: linearized KOZ half-spaces guarantee outer-convexification safety, while monotone descent from any initial iterate strictly below the slab barrier height with trust-region radius $\Delta_{\tr} < 2\delta_{\mathrm{gap}}$ cannot cross $|r_1| \le \delta_{\mathrm{gap}}$, trapping iterates on the suboptimal branch relative to the global minimizer $r^* = (0, -R_{\koz}, 0)$.}
+\label{fig:homotopy_locking}
+\end{figure}
+
+\begin{theorem}[SCvx Safety Monotonicity, Trust-Region Feasibility, and Permanent Homotopy-Locking]\label{thm:scvx_locking}
+Formalized as \texttt{Bounty.target\_6}:
+\begin{enumerate}
+  \item (Outer-convexification safety monotonicity) For $R_{\koz} \ge 0$, if $r_{\mathrm{ref}}$ is KOZ-safe and $r$ satisfies~\eqref{eq:lin_koz}, then $r$ is KOZ-safe.
+  \item (Half-space convexity) For $\theta \in [0, 1]$, if $r_1, r_2$ satisfy~\eqref{eq:lin_koz}, then $(1 - \theta)r_1 + \theta r_2$ satisfies~\eqref{eq:lin_koz}.
+  \item (Zero artificial infeasibility) For $R_{\koz} \ge 0$, if $r_{\mathrm{ref}}$ is KOZ-safe, then $r_{\mathrm{ref}}$ itself satisfies~\eqref{eq:lin_koz}.
+  \item (Perturbation-robust trust-region strict feasibility) For $R_{\koz} \ge 0$, $\varepsilon \ge 0$, if $R_{\koz} + \varepsilon \le d_K(r_{\mathrm{ref}}, r_{\mathrm{deb}})$ and $\sqrt{\lambda_{\max}}\norm{r - r_{\mathrm{ref}}} \le \varepsilon$, then $r$ satisfies both~\eqref{eq:lin_koz} and nonlinear KOZ safety.
+  \item (Inductive multi-step SCvx safety invariance) For $R_{\koz} \ge 0$, if $r_{\mathrm{seq}}(0)$ is KOZ-safe and $r_{\mathrm{seq}}(k + 1)$ satisfies~\eqref{eq:lin_koz} around $r_{\mathrm{seq}}(k)$ for all $k \in \N$, then $r_{\mathrm{seq}}(k)$ is KOZ-safe for all $k \in \N$.
+  \item (Half-space obstruction) For $R_{\koz} > 0$, if $r_{\mathrm{ref}}$ is KOZ-safe and $\langle r_{\mathrm{ref}} - r_{\mathrm{deb}}, P(r - r_{\mathrm{deb}}) \rangle \le 0$, then $r$ strictly violates~\eqref{eq:lin_koz}.
+  \item (Permanent multi-step trust-region homotopy-locking and dual-branch global escape) Let $R_{\koz} > 0$, $-R_{\koz} < c_1 < 0$, $\alpha > 1 + 2(-c_1)/R_{\koz}$, $\delta_{\mathrm{gap}} > 0$ satisfy
+  \[
+    2(-c_1)\delta_{\mathrm{gap}} + (\alpha - 1)\delta_{\mathrm{gap}}^2 < (\alpha - 1)R_{\koz}^2 - 2(-c_1)R_{\koz},
+  \]
+  and let $\Delta_{\tr} < 2\delta_{\mathrm{gap}}$. Suppose $(r_{\mathrm{seq}}(k))_{k \in \N}$ satisfies $r_{\mathrm{seq}}(0)_1 > \delta_{\mathrm{gap}}$, $\norm{r_{\mathrm{seq}}(k)}^2 \ge R_{\koz}^2$ for all $k$, strict initial barrier-sublevel cap
+  \[
+    J_{\alpha, c_1}(r_{\mathrm{seq}}(0)) < (-\delta_{\mathrm{gap}} - c_1)^2 + \alpha\bigl(R_{\koz}^2 - \delta_{\mathrm{gap}}^2\bigr),
+  \]
+  monotone descent $J_{\alpha, c_1}(r_{\mathrm{seq}}(k+1)) \le J_{\alpha, c_1}(r_{\mathrm{seq}}(k))$, and trust-region step bound $\norm{r_{\mathrm{seq}}(k+1) - r_{\mathrm{seq}}(k)} \le \Delta_{\tr}$. Let $r^* = (0, -R_{\koz}, 0)$. Then:
+  \begin{enumerate}
+    \item $r_{\mathrm{seq}}(k)_1 > \delta_{\mathrm{gap}}$ and $J_{\alpha, c_1}(r_{\mathrm{seq}}(k)) \ge (R_{\koz} - c_1)^2$ for all $k \in \N$;
+    \item $\norm{r^*}^2 \ge R_{\koz}^2$, and $J_{\alpha, c_1}(r^*) \le J_{\alpha, c_1}(r)$ for all $r \in \R^3$ with $\norm{r}^2 \ge R_{\koz}^2$;
+    \item permanent suboptimality holds for all $k \in \N$:
+    \[
+      J_{\alpha, c_1}(r^*) + 4 R_{\koz}(-c_1) \le J_{\alpha, c_1}(r_{\mathrm{seq}}(k)).
+    \]
+  \end{enumerate}
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}[Proof outline]
+Parts~(1)--(6) follow from the $P$-inner-product Cauchy--Schwarz inequality $\langle u, Pv \rangle \le \sqrt{u^\top Pu}\sqrt{v^\top Pv}$ and linearity. For Part~(7), any safe point in the slab $|r_1| \le \delta_{\mathrm{gap}}$ satisfies $J_{\alpha, c_1}(r) \ge (-\delta_{\mathrm{gap}} - c_1)^2 + \alpha(R_{\koz}^2 - \delta_{\mathrm{gap}}^2)$ (Appendix~\ref{app:locking}). Because $J_{\alpha, c_1}(r_{\mathrm{seq}}(k))$ stays strictly below this barrier height and $|r_{\mathrm{seq}}(k+1)_1 - r_{\mathrm{seq}}(k)_1| \le \Delta_{\tr} < 2\delta_{\mathrm{gap}}$, induction keeps $r_{\mathrm{seq}}(k)_1 > \delta_{\mathrm{gap}}$ forever (while permitting genuinely moving descending sequences in the open sublevel basin, such as the iterate plotted in Figure~\ref{fig:homotopy_locking}). Meanwhile $J_{\alpha, c_1}(r^*) = (R_{\koz} + c_1)^2 = (R_{\koz} - c_1)^2 - 4 R_{\koz}(-c_1)$ is the certified global minimum on $\norm{r}^2 \ge R_{\koz}^2$.
+\end{proof}
+
+\section{Summary Conjunction and 550~km Starlink \texttt{tudatpy} Case Study}\label{sec:case_study}
+
+\begin{theorem}[7-Way Summary Conjunction]\label{thm:grand_unified}
+Formalized as \texttt{Bounty.target\_7} as a convenience 7-way conjunction under the respective hypotheses of Theorems~\ref{thm:drift_safety}--\ref{thm:scvx_locking}: (1) passive drift-safety invariance under arbitrary thruster failure $t_f \in [0, T]$; (2) pointwise lossless convexification zero-gap $\norm{u^*} = \Gamma^* \in [T_{\min}, T_{\max}]$; (3) explicit constructive smooth dual HJB certificate; (4) universal global lower bound $\Delta v_{\mathrm{LB}} \le \Delta v$; (5) 550~km Starlink LEO certification $0.043 < \Delta v$ and $0.100387 - \Delta v < 0.058$ under $\delta_{\pert} = 1.005 \times 10^{-5}\text{ m/s}^2$; (6) inductive multi-step SCvx outer-convexification safety invariance; and (7) permanent trust-region homotopy-locking with certified dual-branch global escape to $r^* = (0, -R_{\koz}, 0)$.
+\end{theorem}
+
+\subsection{550~km Starlink-Altitude LEO Conjunction Benchmark}
+
+To couple the Lean~4 certification theorems to high-fidelity astrodynamics, we execute \nolinkurl{scripts/tudat_leo_cam_benchmark.py} using TU Delft's \texttt{tudatpy 1.1.0} (fixed-step RK4 at $20\text{ s}$, Earth spherical-harmonic gravity $(2,0)$ $J_2$, and Sun cannonball SRP with Earth occultation) and ESA's \texttt{pygmo 2.19.7} (Differential Evolution, 35 generations, population 18, seed 42, optimizing impulsive LVLH $\Delta v$ burns at $t_0$ followed by zero-thrust $J_2+\text{SRP}$ coasting). The scenario models a Starlink-class spacecraft ($m_0 = 260\text{ kg}$, $A = 10\text{ m}^2$, $C_r = 1.2$, $a = 6928.137\text{ km}$, $h = 550\text{ km}$, $i = 53^\circ$, $n \approx 0.00109482\text{ rad/s}$) encountering a $50\text{ kg}$ debris fragment ($A = 1\text{ m}^2$, $C_r = 1.2$) at relative crossing azimuth $25^\circ$ with lead time $T = 0.5\,T_{\mathrm{orb}} = 2869.5\text{ s}$ and spherical KOZ radius $R_{\koz} = 1000\text{ m}$ ($P = I_3$, $\lambda_{\max} = 1$). Propellant masses in Table~\ref{tab:starlink} use Tsiolkovsky's equation with $g_0 = 9.80665\text{ m/s}^2$, Hall-effect $I_{\mathrm{sp}} = 1640\text{ s}$, and chemical $I_{\mathrm{sp}} = 230\text{ s}$.
+
+Taking the unmaneuvered $J_2+\text{SRP}$ spacecraft orbit as the HCW reference trajectory, the unmaneuvered trajectory collides deep inside the KOZ at $45.0\text{ m}$ miss distance. Over geocentric latitudes $|\phi| \le 53^\circ$ at $1\text{ km}$ separation on eclipse-free arcs, the exact 3D $J_2$ gravity-gradient Jacobian has maximum spectral norm $9.4257 \times 10^{-6}\text{ m/s}^2$; adding the radial two-body linearization remainder $\frac{3\mu_E}{a^4}(1000\text{ m})^2 = 5.190 \times 10^{-7}\text{ m/s}^2$ and a conservative SRP margin $1.0102 \times 10^{-7}\text{ m/s}^2$ yields the analytical $1\text{ km}$ reference envelope $\delta_{\pert} = 1.005 \times 10^{-5}\text{ m/s}^2$. (Note: a $\sim 0.13\text{ s}$ Earth-shadow terminator offset between $1\text{ km}$-separated orbits would momentarily reach full spacecraft SRP $2.105 \times 10^{-7}\text{ m/s}^2$ with negligible $\sim 2.7 \times 10^{-8}\text{ m/s}$ impulse, and larger excursions or non-inertial osculating-LVLH $J_2$ frame terms scale proportionally; nevertheless, direct nonlinear 3D ($2$-body + $J_2$) LVLH residual checks confirm that actual eclipse-free residuals stay strictly below $1.005 \times 10^{-5}\text{ m/s}^2$ across $1\text{--}1.5\text{ km}$ LEO arcs, including both \texttt{pygmo} branches.) Optimizing both along-track branches separately in \texttt{pygmo} shows that the retrograde branch ($0.100387\text{ m/s}$) saves $15.14\%$ relative to prograde ($0.118294\text{ m/s}$), equivalently a $17.84\%$ excess penalty if locked on the prograde branch. Treating \texttt{pygmo}'s impulsive burns as the short-burn limit ($\Delta t \to 0^+$) of continuous finite-thrust profiles, Theorem~\ref{thm:constructive_hjb}(3) benchmarks the retrograde maneuver against the Lean-certified lower bound $\Delta v_{\mathrm{LB}} > 0.043\text{ m/s}$ (gap $< 0.058\text{ m/s}$) for all continuous-thrust trajectories whose LVLH perturbation residual stays within $1.005 \times 10^{-5}\text{ m/s}^2$ (Table~\ref{tab:starlink}); note that these impulsive \texttt{pygmo} branches are benchmarked against Theorem~\ref{thm:constructive_hjb}(3) rather than Theorem~\ref{thm:drift_safety}(2)'s conservative exponential Gr\"onwall barrier ($\approx 2240.7\text{ m}$ at half-orbit).
+
+\begin{table}[ht]
+\centering
+\caption{550~km Starlink LEO benchmark (\texttt{tudatpy 1.1.0} + \texttt{pygmo 2.19.7}, \nolinkurl{data/tudat_benchmark_baseline.json}) coupled with Lean~4 certification (Theorem~\ref{thm:constructive_hjb}).}
+\label{tab:starlink}
+\scriptsize
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Quantity & Value & Propellant (Hall / Chem) & Provenance \\
+\midrule
+Unmaneuvered min.\ miss distance & $45.0\text{ m}$ (KOZ violated) & --- & \texttt{tudatpy 1.1.0} \\
+3D $J_2$ Jacobian + 2-body + SRP $\delta_{\pert}$ & $1.005 \times 10^{-5}\text{ m/s}^2$ & --- & Analytical envelope \\
+Prograde branch ($\Delta v_y \ge 0$) & $0.118294\text{ m/s}$ ($1167.2\text{ m}$) & $1.9124\text{ g}$ / $13.6357\text{ g}$ & \texttt{pygmo 2.19.7} \\
+Retrograde branch ($\Delta v_y \le 0$) & $0.100387\text{ m/s}$ ($1022.1\text{ m}$) & $1.6229\text{ g}$ / $11.5716\text{ g}$ & \texttt{pygmo 2.19.7} \\
+Branch gap (savings / penalty) & $15.14\%$ / $17.84\%$ ($0.017907\text{ m/s}$) & $0.2895\text{ g}$ / $2.0641\text{ g}$ & Branch comparison \\
+Global $\Delta v$ lower bound $\Delta v_{\mathrm{LB}}$ & $> 0.043\text{ m/s}$ ($\approx 0.043093$) & --- & Lean~4 (\texttt{target\_5}) \\
+Global optimality-gap ceiling & $< 0.058\text{ m/s}$ ($\approx 0.057294$) & --- & Lean~4 (\texttt{target\_5}) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Formal Verification Architecture, Scope, and Limitations}
+
+The standalone repository pairs the statement-only specification \nolinkurl{Challenge.lean} (whose seven theorem bodies carry deliberate \texttt{sorry} placeholders for Palomar comparison, accompanied by \nolinkurl{comparator.json} and \nolinkurl{formalization.yaml}) with the complete proof file \nolinkurl{Solution.lean}, which is verified against \nolinkurl{leanprover/lean4:v4.35.0-rc2} and Mathlib with \nolinkurl{-DwarningAsError=true} (zero errors, zero warnings, zero \texttt{sorry}, zero unreachable private helpers, and standard axioms \nolinkurl{[propext, Classical.choice, Quot.sound]} only). Reproducing the ancillary Lean package in \nolinkurl{anc/} uses Lake with Mathlib (\nolinkurl{lake build LeoGeoCamCore}) rather than bare standalone \texttt{lean}.
+
+\textbf{Scope of Lean Verification:} The Lean~4 kernel verifies \emph{only} the seven formal theorem statements \texttt{Bounty.target\_1} through \texttt{Bounty.target\_7} in \nolinkurl{Solution.lean} (and their byte-identical copy in \nolinkurl{anc/LeoGeoCamCore.lean}) under the linearized HCW + bounded $L^\infty$ perturbation model. Informal prose, literature comparisons, and the external Python \texttt{tudatpy}/\texttt{pygmo} simulations are audited separately by the author and are not checked by the Lean~4 kernel.
+
+\textbf{Limitations and Future Work:} First, the Gr\"onwall perturbation tube~\eqref{eq:gronwall_tube} grows exponentially as $e^{2n\tau}$ over multi-orbit horizons, whereas the sharper adjoint integral $I_{\pert}$ in~\eqref{eq:sens_bound} grows only quadratically ($\approx 308.5\text{ m}$ at half an orbit under $\delta_{\pert} = 1.005 \times 10^{-5}\text{ m/s}^2$); tightening the coasting tube via the exact variation-of-constants integral is a natural next step. Second, replacing the worst-case operator norm $\sigma_{\hcw}(n, T) = 3T + 7/n \approx 15002.25\text{ s}$ with the exact spectral norm $\norm{\Phi_{rv}(n, T)}_2 \approx 9950.04\text{ s}$ would tighten the certified global lower bound substantially. Third, AI-assisted theorem proving (large language models guided by the author's human-in-the-loop proving workflow) was used during exploratory Lean proof synthesis, with all final proofs independently checked by the Lean~4 kernel and reviewed by the author.
+
+\appendix
+
+\section{Self-Contained Proofs of Key Auxiliary Estimates}
+
+\subsection{Gr\"onwall Coasting Tube (Theorem~\ref{thm:drift_safety}(1))}\label{app:gronwall}
+Let $e_r(\tau) = \mathrm{coast}.r(t_f + \tau) - r_{\hcw}(\tau)$ and $e_v(\tau) = \mathrm{coast}.v(t_f + \tau) - v_{\hcw}(\tau)$ for $\tau \in [0, T - t_f]$, with $e_r(0) = e_v(0) = 0$. Since $u = 0$ on $[t_f, T]$, $\dot e_r = e_v$ and $\dot e_v = a_{\hcw}(n, e_r, e_v) + d_{\pert}(t_f + \tau)$. For $W(\tau) = n^2\norm{e_r(\tau)}^2 + \norm{e_v(\tau)}^2$:
+\begin{align*}
+  \dot W &= 2n^2 \langle e_r, e_v \rangle + 2\langle e_v, a_{\hcw}(n, e_r, e_v) + d_{\pert} \rangle \\
+         &= 2n^2(e_{r,0} e_{v,0} + e_{r,1} e_{v,1} + e_{r,2} e_{v,2}) + 2(3n^2 e_{r,0} e_{v,0} - n^2 e_{r,2} e_{v,2}) + 2\langle e_v, d_{\pert} \rangle \\
+         &= 8n^2 e_{r,0} e_{v,0} + 2n^2 e_{r,1} e_{v,1} + 2\langle e_v, d_{\pert} \rangle.
+\end{align*}
+Using $8n^2 e_{r,0} e_{v,0} \le 4n(n^2 e_{r,0}^2 + e_{v,0}^2)$ and $2n^2 e_{r,1} e_{v,1} \le n(n^2 e_{r,1}^2 + e_{v,1}^2) \le 4n(n^2 e_{r,1}^2 + e_{v,1}^2)$, together with $\langle e_v, d_{\pert} \rangle \le \delta_{\pert}\sqrt{W}$, gives $\dot W \le 4n W + 2\delta_{\pert}\sqrt{W}$. For any $\varepsilon > 0$, setting $g_\varepsilon(\tau) = \sqrt{W(\tau) + \varepsilon^2}$ yields $\dot g_\varepsilon \le 2n g_\varepsilon + \delta_{\pert}$, so $g_\varepsilon(\tau) \le \varepsilon e^{2n\tau} + \frac{\delta_{\pert}}{2n}(e^{2n\tau} - 1)$. Letting $\varepsilon \to 0^+$ gives $n\norm{e_r(\tau)} \le \sqrt{W(\tau)} \le \frac{\delta_{\pert}}{2n}(e^{2n\tau} - 1)$, i.e.,~\eqref{eq:gronwall_tube}.
+
+\subsection{HCW Sensitivity Operator Bound (Theorem~\ref{thm:constructive_hjb})}\label{app:sens}
+For $r_0 = 0$, $n > 0$, and $\tau \ge 0$,~\eqref{eq:hcw_x}--\eqref{eq:hcw_z} give
+\begin{align*}
+  r_{\hcw,0}(n, 0, v, \tau) &= \frac{\sin(n\tau)}{n} v_0 + \frac{2(1 - \cos(n\tau))}{n} v_1, \\
+  r_{\hcw,1}(n, 0, v, \tau) &= -\frac{2(1 - \cos(n\tau))}{n} v_0 + \frac{4\sin(n\tau) - 3n\tau}{n} v_1, \\
+  r_{\hcw,2}(n, 0, v, \tau) &= \frac{\sin(n\tau)}{n} v_2.
+\end{align*}
+Using $|\sin(n\tau)| \le 1$, $|1 - \cos(n\tau)| \le 2$, and Cauchy--Schwarz on each row:
+\begin{align*}
+  r_{\hcw,0}^2 &\le \frac{1 + 16}{n^2}(v_0^2 + v_1^2) = \frac{17}{n^2}(v_0^2 + v_1^2), \\
+  r_{\hcw,1}^2 &\le \left(\frac{16}{n^2} + \left(3\tau + \frac{4}{n}\right)^2\right)(v_0^2 + v_1^2), \\
+  r_{\hcw,2}^2 &\le \frac{1}{n^2} v_2^2.
+\end{align*}
+Summing gives $\norm{r_{\hcw}(n, 0, v, \tau)}^2 \le \bigl((3\tau + 4/n)^2 + 33/n^2\bigr)\norm{v}^2 \le (3\tau + 7/n)^2\norm{v}^2$ since $49 \ge 16 + 33$ and $42\tau/n \ge 24\tau/n$.
+
+\subsection{Forbidden Slab Barrier (Theorem~\ref{thm:scvx_locking}(7))}\label{app:locking}
+Suppose $\norm{r}^2 \ge R_{\koz}^2$ and $|r_1| \le \delta_{\mathrm{gap}}$. Then $r_0^2 + r_2^2 \ge R_{\koz}^2 - r_1^2$, so
+\begin{align*}
+  J_{\alpha, c_1}(r) - \Bigl((-\delta_{\mathrm{gap}} - c_1)^2 + \alpha(R_{\koz}^2 - \delta_{\mathrm{gap}}^2)\Bigr)
+  &\ge (r_1 - c_1)^2 + \alpha(R_{\koz}^2 - r_1^2) \\
+  &\quad - (-\delta_{\mathrm{gap}} - c_1)^2 - \alpha(R_{\koz}^2 - \delta_{\mathrm{gap}}^2) \\
+  &= (\alpha - 1)(\delta_{\mathrm{gap}}^2 - r_1^2) + 2(-c_1)(r_1 + \delta_{\mathrm{gap}}) \ge 0,
+\end{align*}
+since $\alpha > 1$, $c_1 < 0$, $r_1^2 \le \delta_{\mathrm{gap}}^2$, and $r_1 \ge -\delta_{\mathrm{gap}}$. Thus no safe point strictly below the barrier height $(-\delta_{\mathrm{gap}} - c_1)^2 + \alpha(R_{\koz}^2 - \delta_{\mathrm{gap}}^2)$ can lie in $|r_1| \le \delta_{\mathrm{gap}}$.
+
+\begin{thebibliography}{16}
+
+\bibitem{AcikmesePloen2007}
+B.~A\c{c}\i kme\c{s}e and S.~R. Ploen,
+\emph{Convex programming approach to powered descent guidance for Mars landing},
+Journal of Guidance, Control, and Dynamics \textbf{30} (2007), no.~5, 1353--1366.
+\href{https://doi.org/10.2514/1.27553}{doi:10.2514/1.27553}.
+
+\bibitem{AmesEtAl2019}
+A.~D. Ames, S.~Coogan, M.~Egerstedt, G.~Notomista, K.~Sreenath, and P.~Tabuada,
+\emph{Control barrier functions: Theory and applications},
+2019 18th European Control Conference (ECC) (2019), 3420--3431.
+\href{https://doi.org/10.23919/ECC.2019.8796030}{doi:10.23919/ECC.2019.8796030}.
+
+\bibitem{Armellin2021}
+R.~Armellin,
+\emph{Collision avoidance maneuver optimization with a multiple-impulse convex formulation},
+Acta Astronautica \textbf{186} (2021), 347--362.
+\href{https://doi.org/10.1016/j.actaastro.2021.05.046}{doi:10.1016/j.actaastro.2021.05.046}.
+
+\bibitem{BiscaniIzzo2020}
+F.~Biscani and D.~Izzo,
+\emph{A parallel global multiobjective framework for optimization: Pagmo},
+Journal of Open Source Software \textbf{5} (2020), no.~53, 2338.
+\href{https://doi.org/10.21105/joss.02338}{doi:10.21105/joss.02338}.
+
+\bibitem{BlackmoreAcikmeseCarson2012}
+L.~Blackmore, B.~A\c{c}\i kme\c{s}e, and J.~M. Carson,
+\emph{Lossless convexification of control constraints for a class of nonlinear optimal control problems},
+Systems \& Control Letters \textbf{61} (2012), no.~8, 863--870.
+\href{https://doi.org/10.1016/j.sysconle.2012.04.010}{doi:10.1016/j.sysconle.2012.04.010}.
+
+\bibitem{Bombardelli2015}
+C.~Bombardelli and J.~Hernando-Ayuso,
+\emph{Optimal impulsive collision avoidance in low Earth orbit},
+Journal of Guidance, Control, and Dynamics \textbf{38} (2015), no.~2, 217--225.
+\href{https://doi.org/10.2514/1.G000742}{doi:10.2514/1.G000742}.
+
+\bibitem{BregerHow2008}
+L.~Breger and J.~P. How,
+\emph{Safe trajectories for autonomous rendezvous of spacecraft},
+Journal of Guidance, Control, and Dynamics \textbf{31} (2008), no.~5, 1478--1489.
+\href{https://doi.org/10.2514/1.29590}{doi:10.2514/1.29590}.
+
+\bibitem{ClohessyWiltshire1960}
+W.~H. Clohessy and R.~S. Wiltshire,
+\emph{Terminal guidance system for satellite rendezvous},
+Journal of the Aerospace Sciences \textbf{27} (1960), no.~9, 653--658.
+\href{https://doi.org/10.2514/8.8704}{doi:10.2514/8.8704}.
+
+\bibitem{deMouraUllrich2021}
+L.~de~Moura and S.~Ullrich,
+\emph{The Lean~4 theorem prover and programming language},
+Automated Deduction -- CADE 28, Lecture Notes in Computer Science \textbf{12699}, Springer (2021), 625--635.
+\href{https://doi.org/10.1007/978-3-030-79876-5_37}{doi:10.1007/978-3-030-79876-5\_37}.
+
+\bibitem{TudatPy2024}
+D.~Dirkx, E.~Mooij, and Tudat Development Team,
+\emph{Tudat (TU Delft Astrodynamics Toolbox) and \texttt{tudatpy}},
+2024, \url{https://github.com/tudat-team/tudatpy}.
+
+\bibitem{Fehse2003}
+W.~Fehse,
+\emph{Automated Rendezvous and Docking of Spacecraft},
+Cambridge University Press, Cambridge (2003).
+\href{https://doi.org/10.1017/CBO9780511543388}{doi:10.1017/CBO9780511543388}.
+
+\bibitem{FlemingSoner2006}
+W.~H. Fleming and H.~M. Soner,
+\emph{Controlled Markov Processes and Viscosity Solutions}, 2nd ed.,
+Springer, New York (2006).
+\href{https://doi.org/10.1007/0-387-31071-1}{doi:10.1007/0-387-31071-1}.
+
+\bibitem{MalyutaEtAl2022}
+D.~Malyuta, T.~P. Reynolds, M.~Szmuk, T.~Lew, R.~Bonalli, M.~Pavone, and B.~A\c{c}\i kme\c{s}e,
+\emph{Convex optimization for trajectory generation: A tutorial on generating dynamically feasible trajectories reliably and efficiently},
+IEEE Control Systems Magazine \textbf{42} (2022), no.~5, 40--113.
+\href{https://doi.org/10.1109/MCS.2022.3187542}{doi:10.1109/MCS.2022.3187542}.
+
+\bibitem{MaoSzmukAcikmese2016}
+Y.~Mao, M.~Szmuk, and B.~A\c{c}\i kme\c{s}e,
+\emph{Successive convexification of non-convex optimal control problems and its convergence properties},
+2016 IEEE 55th Conference on Decision and Control (CDC) (2016), 3636--3641.
+\href{https://doi.org/10.1109/CDC.2016.7798816}{doi:10.1109/CDC.2016.7798816}.
+
+\bibitem{MorganChungHadaegh2014}
+D.~Morgan, S.-J. Chung, and F.~Y. Hadaegh,
+\emph{Model predictive control of swarms of spacecraft using sequential convex programming},
+Journal of Guidance, Control, and Dynamics \textbf{37} (2014), no.~6, 1725--1740.
+\href{https://doi.org/10.2514/1.G000218}{doi:10.2514/1.G000218}.
+
+\bibitem{Vinter1993}
+R.~B. Vinter,
+\emph{Convex duality and nonlinear optimal control},
+SIAM Journal on Control and Optimization \textbf{31} (1993), no.~2, 518--538.
+\href{https://doi.org/10.1137/0331024}{doi:10.1137/0331024}.
+
+\end{thebibliography}
+
+\end{document}

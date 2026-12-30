@@ -1,0 +1,74 @@
+{
+  "scenario": "LEO Starlink-Altitude (550 km, i=53 deg) Perturbed J2+SRP Conjunction CAM",
+  "software_stack": {
+    "tudatpy_version": "1.1.0",
+    "pygmo_version": "2.19.7",
+    "propagator": "RK4 fixed-step (20 s), Earth spherical harmonics (2,0) J2 + Sun cannonball SRP"
+  },
+  "orbital_parameters": {
+    "altitude_km": 550.0,
+    "semi_major_axis_km": 6928.137,
+    "inclination_deg": 53.0,
+    "mean_motion_rad_s": 0.00109482,
+    "orbital_period_s": 5738.99,
+    "lead_time_tca_s": 2869.5,
+    "window_duration_s": 3730.35,
+    "r_koz_m": 1000.0
+  },
+  "perturbation_certificate": {
+    "delta_srp_mps2": 1.0102e-07,
+    "delta_j2_scalar_mps2": 3.2995e-06,
+    "delta_pert_scalar_mps2": 3.4005e-06,
+    "delta_j2_3d_jacobian_mps2": 9.4257e-06,
+    "delta_2body_radial_mps2": 5.190e-07,
+    "delta_pert_3d_envelope_mps2": 1.005e-05,
+    "hcw_gronwall_tube_scalar_at_tca_m": 758.166
+  },
+  "unmaneuvered_baseline": {
+    "min_miss_distance_m": 45.0,
+    "time_of_min_miss_s": 2880.0,
+    "koz_violated": true
+  },
+  "pygmo_homotopy_branches": {
+    "homotopy_prograde": {
+      "dv_lvlh_mps": [
+        0.039092,
+        0.111154,
+        -0.010494
+      ],
+      "dv_norm_mps": 0.118294,
+      "coasting_min_miss_m": 1167.157,
+      "time_of_min_miss_s": 2880.0,
+      "koz_cleared": true,
+      "propellant_hall_g": 1.9124,
+      "propellant_chem_g": 13.6357
+    },
+    "homotopy_retrograde": {
+      "dv_lvlh_mps": [
+        -0.02983,
+        -0.095828,
+        -0.002172
+      ],
+      "dv_norm_mps": 0.100387,
+      "coasting_min_miss_m": 1022.102,
+      "time_of_min_miss_s": 2880.0,
+      "koz_cleared": true,
+      "propellant_hall_g": 1.6229,
+      "propellant_chem_g": 11.5716
+    }
+  },
+  "selected_optimal_drift_safe_cam": {
+    "branch": "homotopy_retrograde",
+    "dv_lvlh_mps": [
+      -0.02983,
+      -0.095828,
+      -0.002172
+    ],
+    "dv_norm_mps": 0.100387,
+    "coasting_min_miss_m": 1022.102,
+    "time_of_min_miss_s": 2880.0,
+    "koz_cleared": true,
+    "propellant_hall_g": 1.6229,
+    "propellant_chem_g": 11.5716
+  }
+}
