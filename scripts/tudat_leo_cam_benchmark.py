@@ -41,9 +41,42 @@ DEB_AREA = 1.0              # m^2
 DEB_CR = 1.2
 
 R_KOZ = 1000.0              # m (1.0 km Keep-Out Ellipsoid radius)
+R_MAX_ENVELOPE = 1100.0     # m (strictly encloses both 1004.1 m and 1036.3 m converged excursions)
 G0 = 9.80665                # m/s^2
 ISP_HALL = 1640.0           # s (Hall-effect electric propulsion)
 ISP_CHEM = 230.0            # s (hydrazine chemical thruster)
+CD_DRAG = 2.2               # standard LEO satellite/debris drag coefficient
+RHO_550_QUIET = 1.5e-13     # kg/m^3 (550 km quiet solar, F10.7 = 70, NRLMSISE/exponential)
+RHO_550_ACTIVE = 1.5e-12    # kg/m^3 (550 km active solar, F10.7 = 200, NRLMSISE/exponential)
+
+
+def hcw_spec_norm(n: float, tau: float) -> float:
+    """Exact 2-norm ||Phi_rv(n, tau)||_2 of the 3x3 HCW velocity-to-position block."""
+    th = n * tau
+    a = math.sin(th)
+    b = 2.0 * (1.0 - math.cos(th))
+    d = 4.0 * math.sin(th) - 3.0 * th
+    tr = a * a + 2.0 * b * b + d * d
+    det = a * d + b * b
+    disc = max(0.0, tr * tr - 4.0 * det * det)
+    return math.sqrt((tr + math.sqrt(disc)) / 2.0) / n
+
+
+def compute_exact_spectral_dv_lb(
+    n: float,
+    delta_pert: float,
+    r_koz: float,
+    miss0: float,
+    t_lead: float,
+    n_grid: int = 4000,
+) -> Tuple[float, float, float]:
+    """Exact spectral-norm sup_{s in [0,T]} ||Phi_rv(n,s)||_2, drift integral, and dv_LB."""
+    ts = np.linspace(0.0, t_lead, n_grid + 1)
+    vals = np.array([hcw_spec_norm(n, float(t)) for t in ts], dtype=float)
+    s_sup = float(np.max(vals))
+    i_pert = float(delta_pert * np.trapezoid(vals, ts))
+    dv_lb = ((r_koz - miss0) - i_pert) / s_sup
+    return s_sup, i_pert, dv_lb
 
 
 _BODIES = None
@@ -227,9 +260,14 @@ def measure_lvlh_residual(
         r_lvlh[k] = [np.dot(dr, rh), np.dot(dr, th), np.dot(dr, ch)]
 
     dt = step_fine
-    v_lvlh = (r_lvlh[2:] - r_lvlh[:-2]) / (2.0 * dt)
-    a_lvlh = (r_lvlh[2:] - 2.0 * r_lvlh[1:-1] + r_lvlh[:-2]) / (dt**2)
-    r_mid = r_lvlh[1:-1]
+    # Exclude the final point if terminate_exactly_on_final_condition created a shortened last step
+    if len(t_ref_fine) >= 4 and abs((t_ref_fine[-1] - t_ref_fine[-2]) - dt) > 1e-4 * dt:
+        r_use = r_lvlh[:-1]
+    else:
+        r_use = r_lvlh
+    v_lvlh = (r_use[2:] - r_use[:-2]) / (2.0 * dt)
+    a_lvlh = (r_use[2:] - 2.0 * r_use[1:-1] + r_use[:-2]) / (dt**2)
+    r_mid = r_use[1:-1]
     n = mean_motion
     a_hcw = np.column_stack([
         3.0 * n**2 * r_mid[:, 0] + 2.0 * n * v_lvlh[:, 1],
@@ -332,17 +370,39 @@ def main() -> None:
         bodies, "Spacecraft", sc_state0, t0, t_tca, step=step_fine
     )
 
-    # 5. Analytical differential J2 + 2-body + SRP perturbation bounds
+    # 5. Analytical differential J2 + 2-body + SRP + 550 km drag bounds at r_max = 1100 m
     p_sun = 4.56e-6
     delta_srp = abs((SC_CR * SC_AREA / SC_MASS) - (DEB_CR * DEB_AREA / DEB_MASS)) * p_sun
     j2 = 1.08263e-3
-    delta_j2 = 3.0 * j2 * mu_earth * (R_EARTH ** 2) / (SMA ** 5) * R_KOZ
-    delta_pert = delta_srp + delta_j2
-    delta_j2_3d_jac = 9.4257e-6
-    delta_2body_rad = 3.0 * mu_earth / (SMA ** 4) * (R_KOZ ** 2)
-    delta_pert_3d_envelope = 1.005e-5
-    hcw_tube_3d_tca = (delta_pert_3d_envelope / (2.0 * mean_motion ** 2)) * (
+    delta_j2_scalar_1100 = 3.0 * j2 * mu_earth * (R_EARTH ** 2) / (SMA ** 5) * R_MAX_ENVELOPE
+    # Exact 3D J2 Jacobian max spectral norm over |phi| <= 53 deg scales linearly with r_max:
+    # 9.4257e-6 m/s^2 at 1000 m -> 1.036827e-5 m/s^2 at 1100 m.
+    delta_j2_3d_jac_1100 = 9.4257e-6 * (R_MAX_ENVELOPE / 1000.0)
+    delta_2body_rad_1100 = 3.0 * mu_earth / (SMA ** 4) * (R_MAX_ENVELOPE ** 2)
+    v_orb = math.sqrt(mu_earth / SMA)
+    b_sc = CD_DRAG * SC_AREA / SC_MASS
+    b_deb = CD_DRAG * DEB_AREA / DEB_MASS
+    delta_drag_quiet_sc = 0.5 * RHO_550_QUIET * b_sc * (v_orb ** 2)
+    delta_drag_quiet_diff = 0.5 * RHO_550_QUIET * abs(b_sc - b_deb) * (v_orb ** 2)
+    delta_drag_active_sc = 0.5 * RHO_550_ACTIVE * b_sc * (v_orb ** 2)
+    delta_drag_active_diff = 0.5 * RHO_550_ACTIVE * abs(b_sc - b_deb) * (v_orb ** 2)
+    # Conservative envelopes (using full spacecraft drag as upper bound on differential drag):
+    delta_pert_nodrag_1100 = delta_j2_3d_jac_1100 + delta_2body_rad_1100 + delta_srp
+    delta_pert_quiet_exact = delta_pert_nodrag_1100 + delta_drag_quiet_sc
+    delta_pert_active_exact = delta_pert_nodrag_1100 + delta_drag_active_sc
+    delta_pert_quiet_cert = 1.15e-5    # rounds up 1.1462e-5 m/s^2 (r_max = 1100 m, F10.7 = 70)
+    delta_pert_active_cert = 1.48e-5   # rounds up 1.4748e-5 m/s^2 (r_max = 1100 m, F10.7 = 200)
+    hcw_tube_quiet_tca = (delta_pert_quiet_cert / (2.0 * mean_motion ** 2)) * (
         math.exp(2.0 * mean_motion * t_tca) - 1.0
+    )
+    spec_sup_tca, i_pert_quiet_tca, dv_lb_quiet_tca = compute_exact_spectral_dv_lb(
+        mean_motion, delta_pert_quiet_cert, R_KOZ, 45.0, t_tca
+    )
+    _, i_pert_active_tca, dv_lb_active_tca = compute_exact_spectral_dv_lb(
+        mean_motion, delta_pert_active_cert, R_KOZ, 45.0, t_tca
+    )
+    _, _, dv_lb_old_env_spec = compute_exact_spectral_dv_lb(
+        mean_motion, 1.005e-5, R_KOZ, 45.0, t_tca
     )
 
     # 6. Pygmo DE global branch discovery + SciPy SLSQP local boundary polish for BOTH branches
@@ -429,8 +489,106 @@ def main() -> None:
         key=lambda kv: float(kv[1]["dv_norm_mps"]) if kv[1]["koz_cleared"] else 1e9,
     )
 
+    # 7. Multi-lead-time, multi-miss, and multi-angle sweep in tudatpy + SLSQP
+    def run_sweep_case(
+        case_id: str,
+        lead_orbits: float,
+        miss0_m: float,
+        angle_deg: float,
+    ) -> Dict[str, object]:
+        t_lead = round(lead_orbits * t_orb, 2)
+        n_steps = max(150, int(round(t_lead / 9.565)))
+        dt_c = t_lead / n_steps
+        t_end_c = t_lead + 0.15 * t_orb
+        dt_fine_c = dt_c / 10.0
+
+        deb_tca_c = sc_state_tca.copy()
+        deb_tca_c[:3] = sc_state_tca[:3] + miss0_m * r_hat
+        ang_rad = math.radians(angle_deg)
+        deb_tca_c[3:] = v_mag * (math.cos(ang_rad) * t_hat + math.sin(ang_rad) * c_hat)
+
+        _, sc_b = propagate_body(bodies, "Spacecraft", sc_state_tca, t_lead, 0.0, step=dt_c)
+        _, deb_b = propagate_body(bodies, "Debris", deb_tca_c, t_lead, 0.0, step=dt_c)
+        sc0_c, deb0_c = sc_b[0], deb_b[0]
+        deb_t_c, deb_s_c = propagate_body(bodies, "Debris", deb0_c, 0.0, t_end_c, step=dt_c)
+
+        # Solve both branches with multi-start SLSQP for fast, exact boundary convergence
+        best_dv_c = None
+        best_norm_c = 1e9
+        best_branch_c = ""
+        for bname, init_guess, bnds in [
+            ("retrograde", np.array([-0.03, -0.10 / max(lead_orbits, 0.2), 0.0]), [(-2.0, 2.0), (-3.0, 0.0), (-2.0, 2.0)]),
+            ("prograde", np.array([0.03, 0.10 / max(lead_orbits, 0.2), 0.0]), [(-2.0, 2.0), (0.0, 3.0), (-2.0, 2.0)]),
+        ]:
+            res_c = minimize(
+                lambda x: float(np.linalg.norm(x)),
+                init_guess,
+                method="SLSQP",
+                bounds=bnds,
+                constraints=[{
+                    "type": "ineq",
+                    "fun": lambda x: eval_miss_distance(
+                        bodies, sc0_c, deb_t_c, deb_s_c,
+                        np.asarray(x, dtype=float), 0.0, t_lead, t_end_c, step=dt_c
+                    )[0] - R_KOZ,
+                }],
+                options={"ftol": 1e-8, "eps": 1e-5, "maxiter": 150},
+            )
+            cand_dv = np.asarray(res_c.x, dtype=float)
+            cand_miss, _, _ = eval_miss_distance(
+                bodies, sc0_c, deb_t_c, deb_s_c, cand_dv, 0.0, t_lead, t_end_c, step=dt_c
+            )
+            cand_norm = float(np.linalg.norm(cand_dv))
+            if cand_miss >= R_KOZ - 0.5 and cand_norm < best_norm_c:
+                best_norm_c = cand_norm
+                best_dv_c = cand_dv
+                best_branch_c = bname
+
+        t_rf, s_rf = propagate_body(bodies, "Spacecraft", sc0_c, 0.0, t_lead, step=dt_fine_c)
+        max_exc_c, max_res_c = measure_lvlh_residual(
+            bodies, sc0_c, t_rf, s_rf, best_dv_c, 0.0, t_lead, dt_fine_c, mean_motion
+        )
+        s_sup_c, i_q_c, lb_q_c = compute_exact_spectral_dv_lb(
+            mean_motion, delta_pert_quiet_cert, R_KOZ, miss0_m, t_lead
+        )
+        _, i_a_c, lb_a_c = compute_exact_spectral_dv_lb(
+            mean_motion, delta_pert_active_cert, R_KOZ, miss0_m, t_lead
+        )
+        return {
+            "case_id": case_id,
+            "lead_orbits": lead_orbits,
+            "lead_time_s": t_lead,
+            "initial_miss_m": miss0_m,
+            "crossing_angle_deg": angle_deg,
+            "best_branch": best_branch_c,
+            "dv_num_mps": round(best_norm_c, 6),
+            "max_lvlh_excursion_m": round(max_exc_c, 1),
+            "max_lvlh_residual_mps2": float(f"{max_res_c:.3e}"),
+            "spec_sup_s": round(s_sup_c, 1),
+            "i_pert_quiet_m": round(i_q_c, 1),
+            "dv_lb_quiet_mps": round(max(0.0, lb_q_c), 6),
+            "dv_lb_quiet_raw_mps": round(lb_q_c, 6),
+            "sharpness_quiet_pct": round(max(0.0, lb_q_c) / best_norm_c * 100.0, 1),
+            "i_pert_active_m": round(i_a_c, 1),
+            "dv_lb_active_mps": round(max(0.0, lb_a_c), 6),
+            "dv_lb_active_raw_mps": round(lb_a_c, 6),
+            "sharpness_active_pct": round(max(0.0, lb_a_c) / best_norm_c * 100.0, 1),
+        }
+
+    sweep_specs = [
+        ("lead_0.25orb", 0.25, 45.0, 25.0),
+        ("lead_0.50orb_baseline", 0.50, 45.0, 25.0),
+        ("lead_0.75orb", 0.75, 45.0, 25.0),
+        ("lead_1.00orb", 1.00, 45.0, 25.0),
+        ("lead_1.25orb", 1.25, 45.0, 25.0),
+        ("miss_200m_0.50orb", 0.50, 200.0, 25.0),
+        ("angle_90deg_0.50orb", 0.50, 45.0, 90.0),
+        ("angle_150deg_0.50orb", 0.50, 45.0, 150.0),
+    ]
+    multicase_sweep = [run_sweep_case(*spec) for spec in sweep_specs]
+
     out = {
-        "scenario": "LEO Starlink-Altitude (550 km, i=53 deg) Perturbed J2+SRP Conjunction CAM",
+        "scenario": "LEO Starlink-Altitude (550 km, i=53 deg) Perturbed J2+SRP+Drag Conjunction CAM",
         "software_stack": {
             "tudatpy_version": "1.1.0",
             "pygmo_version": pg.__version__,
@@ -449,16 +607,30 @@ def main() -> None:
             "lead_time_tca_s": t_tca,
             "window_duration_s": round(t_end, 2),
             "r_koz_m": R_KOZ,
+            "r_max_envelope_m": R_MAX_ENVELOPE,
         },
         "perturbation_certificate": {
+            "r_max_envelope_m": R_MAX_ENVELOPE,
             "delta_srp_mps2": float(f"{delta_srp:.4e}"),
-            "delta_j2_scalar_mps2": float(f"{delta_j2:.4e}"),
-            "delta_pert_scalar_mps2": float(f"{delta_pert:.4e}"),
-            "delta_j2_3d_jacobian_mps2": delta_j2_3d_jac,
-            "delta_2body_radial_mps2": float(f"{delta_2body_rad:.4e}"),
-            "delta_pert_3d_envelope_mps2": delta_pert_3d_envelope,
-            "hcw_gronwall_tube_3d_envelope_at_tca_m": round(hcw_tube_3d_tca, 2),
-            "hcw_gronwall_full_barrier_3d_envelope_at_tca_m": round(R_KOZ + hcw_tube_3d_tca, 2),
+            "delta_j2_scalar_1100m_mps2": float(f"{delta_j2_scalar_1100:.4e}"),
+            "delta_j2_3d_jacobian_1100m_mps2": float(f"{delta_j2_3d_jac_1100:.4e}"),
+            "delta_2body_radial_1100m_mps2": float(f"{delta_2body_rad_1100:.4e}"),
+            "delta_drag_quiet_F107_70_sc_mps2": float(f"{delta_drag_quiet_sc:.4e}"),
+            "delta_drag_quiet_F107_70_diff_mps2": float(f"{delta_drag_quiet_diff:.4e}"),
+            "delta_drag_active_F107_200_sc_mps2": float(f"{delta_drag_active_sc:.4e}"),
+            "delta_drag_active_F107_200_diff_mps2": float(f"{delta_drag_active_diff:.4e}"),
+            "delta_pert_quiet_exact_mps2": float(f"{delta_pert_quiet_exact:.4e}"),
+            "delta_pert_quiet_cert_mps2": delta_pert_quiet_cert,
+            "delta_pert_active_exact_mps2": float(f"{delta_pert_active_exact:.4e}"),
+            "delta_pert_active_cert_mps2": delta_pert_active_cert,
+            "hcw_spec_sup_at_tca_s": round(spec_sup_tca, 2),
+            "hcw_spec_drift_int_quiet_at_tca_m": round(i_pert_quiet_tca, 2),
+            "hcw_spec_drift_int_active_at_tca_m": round(i_pert_active_tca, 2),
+            "dv_lb_exact_spec_quiet_mps": round(dv_lb_quiet_tca, 6),
+            "dv_lb_exact_spec_active_mps": round(dv_lb_active_tca, 6),
+            "dv_lb_exact_spec_old_1p005e5_mps": round(dv_lb_old_env_spec, 6),
+            "hcw_gronwall_tube_quiet_at_tca_m": round(hcw_tube_quiet_tca, 2),
+            "hcw_gronwall_full_barrier_quiet_at_tca_m": round(R_KOZ + hcw_tube_quiet_tca, 2),
         },
         "unmaneuvered_baseline": {
             "min_miss_distance_m": round(unman_min_dist, 4),
@@ -472,6 +644,7 @@ def main() -> None:
             "branch": best_branch[0],
             **best_branch[1],
         },
+        "multicase_sweep": multicase_sweep,
     }
 
     out_path = Path(__file__).resolve().parent.parent / "data" / "tudat_benchmark_baseline.json"

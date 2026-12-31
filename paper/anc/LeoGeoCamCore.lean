@@ -3,14 +3,15 @@ module
 public import Mathlib
 
 /-!
-# Perturbed LEO/GEO Passive Drift-Safety, Lossless Convexification, Constructive Dual HJB Lower Bounds, and Anisotropic Cost-Sublevel Trapping
+# Perturbed LEO/GEO Post-Commit Passive Drift-Safety, Lossless Convexification, Exact Spectral-Norm Dual HJB Lower Bounds, and Anisotropic Cost-Sublevel Trapping
 
-Complete Lean 4 + Mathlib formalization of seven theorems (`Bounty.target_1` through
-`Bounty.target_7`) certifying collision-avoidance maneuver (CAM) flight safety and global
-optimality bounds under linearized Hill-Clohessy-Wiltshire (HCW) relative dynamics with an
-explicit bounded L-infinity perturbation term enclosing differential J2, radial two-body
-remainder, and solar radiation pressure (SRP) accelerations, variable-mass Tsiolkovsky
-propulsion, and non-convex Keep-Out Ellipsoid (KOZ) constraints.
+Complete Lean 4 + Mathlib formalization of five substantive theorems and two summary corollaries
+(`Bounty.target_1` through `Bounty.target_7`) certifying collision-avoidance maneuver (CAM)
+flight safety and certified fuel lower bounds under linearized Hill-Clohessy-Wiltshire (HCW)
+relative dynamics with an explicit bounded L-infinity perturbation term enclosing differential J2
+(at `r_max = 1100 m`), radial two-body remainder, solar radiation pressure (SRP), and 550 km
+atmospheric drag accelerations, variable-mass Tsiolkovsky propulsion, and non-convex Keep-Out
+Ellipsoid (KOZ) constraints.
 
 All internal auxiliary lemmas are marked `private`. Only the shared statement primitives
 and `Bounty.target_1` .. `Bounty.target_7` are public, matching `Challenge.lean`
@@ -92,7 +93,7 @@ structure OrbitalParams where
   v_e : ℝ
   /-- Maximum available thrust `T_max > 0` (N). -/
   T_max : ℝ
-  /-- Uniform bound `δ_pert ≥ 0` on differential J2 + SRP perturbation acceleration (m/s²). -/
+  /-- Uniform bound `δ_pert ≥ 0` on differential J2 + 2-body + SRP + drag perturbation acceleration (m/s²). -/
   δ_pert : ℝ
   hn : 0 < n
   hve : 0 < v_e
@@ -221,32 +222,45 @@ def IsDualHJBCertificate (p : OrbitalParams) (K : KOZMatrix) (R_KOZ T : ℝ)
 -- 5. Constructive Dual HJB & SCvx / Sublevel-Trapping Primitives (target_5..7)
 -- ============================================================================
 
-/-- Universal closed-form upper bound on the HCW velocity-to-position sensitivity operator norm
-    `‖Φ_rv(n, τ)‖_op ≤ 3 τ + 7 / n` for all `n > 0` and `τ ≥ 0`. -/
-noncomputable def hcwSensBound (n τ : ℝ) : ℝ :=
-  3 * τ + 7 / n
+/-- Exact spectral norm (operator 2-norm) `‖Φ_rv(n, τ)‖_2` of the 3×3 HCW velocity-to-position
+    transition block `Φ_rv(n, τ) v = hcwCoastPos n vecZero v τ`. Because `Φ_rv` is block-diagonal
+    with a 2×2 in-plane block `A(θ)/n` (`θ = n τ`) and 1×1 cross-track entry `sin(θ)/n` bounded by
+    `‖A(θ)‖_2`, `‖Φ_rv(n, τ)‖_2 = √((tr + √(tr² - 4 det²))/2) / n`. -/
+noncomputable def hcwSpecNorm (n τ : ℝ) : ℝ :=
+  let θ := n * τ
+  let a := Real.sin θ
+  let b := 2 * (1 - Real.cos θ)
+  let d := 4 * Real.sin θ - 3 * θ
+  let tr := a ^ 2 + 2 * b ^ 2 + d ^ 2
+  let det := a * d + b ^ 2
+  Real.sqrt ((tr + Real.sqrt (tr ^ 2 - 4 * det ^ 2)) / 2) / n
 
-/-- Exact integral `∫₀^τ δ · hcwSensBound(n, s) ds = δ ((3/2) τ² + 7 τ / n)` bounding the
-    terminal displacement induced by bounded J2/SRP perturbation acceleration `δ`. -/
+/-- Running supremum `sup_{s ∈ [0, τ]} ‖Φ_rv(n, s)‖_2` of the HCW spectral norm over `[0, τ]`. -/
+noncomputable def hcwSpecSup (n τ : ℝ) : ℝ :=
+  sSup (hcwSpecNorm n '' Set.Icc (0 : ℝ) τ)
+
+/-- Exact perturbation drift integral `δ · ∫₀^τ ‖Φ_rv(n, s)‖_2 ds` bounding the terminal
+    displacement induced by bounded J2 + 2-body + SRP + drag perturbation acceleration `δ`. -/
 noncomputable def hcwPertDriftIntegral (n δ τ : ℝ) : ℝ :=
-  δ * ((3 / 2) * τ ^ 2 + 7 * τ / n)
+  δ * ∫ s in (0 : ℝ)..τ, hcwSpecNorm n s
 
-/-- Explicit analytical global `Δv` lower bound across all feasible perturbed-HCW CAM
-    trajectories (and all maneuver branches) clearing a Keep-Out Ellipsoid `R_KOZ` at `T`. -/
+/-- Explicit analytical certified `Δv` lower bound across all differentiable perturbed-HCW CAM
+    trajectories with continuous thrust norm within the `δ_pert` envelope clearing a KOZ `R_KOZ` at `T`. -/
 noncomputable def hcwDualDvLB (p : OrbitalParams) (K : KOZMatrix) (R_KOZ T : ℝ)
     (r_coast_T r_deb_T : Vec3) : ℝ :=
   ((R_KOZ - kozDist K r_coast_T r_deb_T) / Real.sqrt K.lamMax -
-    hcwPertDriftIntegral p.n p.δ_pert T) / hcwSensBound p.n T
+    hcwPertDriftIntegral p.n p.δ_pert T) / hcwSpecSup p.n T
 
 /-- Normalized adjoint HCW phase potential `a(t, r, v)` used in the explicit constructive
-    smooth (`C^∞`) dual HJB subsolution `explicitDualHJB`. -/
+    `C^1` (`C^{1,1}`, and `C^∞` away from `t = T`) dual HJB subsolution `explicitDualHJB`. -/
 noncomputable def dualHJBPhase (p : OrbitalParams) (T : ℝ) (lam : Vec3)
     (t : ℝ) (r v : Vec3) : ℝ :=
   (vecDot lam (hcwCoastPos p.n r v (T - t)) +
-    hcwPertDriftIntegral p.n p.δ_pert (T - t)) / (p.v_e * hcwSensBound p.n T)
+    hcwPertDriftIntegral p.n p.δ_pert (T - t)) / (p.v_e * hcwSpecSup p.n T)
 
-/-- Explicit constructive smooth (`C^∞`) dual HJB subsolution `V(t, r, v, m)` satisfying
-    `IsDualHJBCertificate` globally for variable-mass Tsiolkovsky + perturbed HCW dynamics. -/
+/-- Explicit constructive `C^1` (`C^{1,1}`, and `C^∞` away from `t = T`) dual HJB subsolution
+    `V(t, r, v, m)` satisfying `IsDualHJBCertificate` globally for variable-mass Tsiolkovsky +
+    perturbed HCW dynamics. -/
 noncomputable def explicitDualHJB (p : OrbitalParams) (T : ℝ) (lam : Vec3) (a_ref : ℝ)
     (t : ℝ) (r v : Vec3) (m : ℝ) : ℝ :=
   m * (1 - Real.exp (dualHJBPhase p T lam t r v - a_ref))
@@ -1448,10 +1462,12 @@ private lemma aux_47_target2_exact :
       ∀ t ∈ Set.Icc t_f T, vecNorm (vecSub (coast.r t)
         (hcwCoastPos p.n (tr.r t_f) (tr.v t_f) (t - t_f))) ≤
         hcwPertTube p.n p.δ_pert (t - t_f)) ∧
-    (∀ (p : OrbitalParams) (K : KOZMatrix) (R_KOZ T : ℝ) (r_deb : ℝ → Vec3) (tr : RelTraj T),
+    (∀ (p : OrbitalParams) (K : KOZMatrix) (R_KOZ t_commit T : ℝ) (r_deb : ℝ → Vec3) (tr : RelTraj T),
       0 ≤ R_KOZ →
-      (∀ t_f ∈ Set.Icc 0 T, SatisfiesDriftBarrier p K R_KOZ T r_deb t_f (tr.r t_f) (tr.v t_f)) →
-      ∀ t_f ∈ Set.Icc 0 T, ∀ (coast : RelTraj T),
+      0 < t_commit →
+      t_commit ≤ T →
+      (∀ t_f ∈ Set.Icc t_commit T, SatisfiesDriftBarrier p K R_KOZ T r_deb t_f (tr.r t_f) (tr.v t_f)) →
+      ∀ t_f ∈ Set.Icc t_commit T, ∀ (coast : RelTraj T),
         IsCoastingFrom p T t_f tr coast → ∀ t ∈ Set.Icc t_f T, InKOZSafe K R_KOZ (coast.r t) (r_deb t)) ∧
     (∀ (K : KOZMatrix) (R_KOZ t_f T α : ℝ) (r r_deb : ℝ → Vec3),
       t_f ≤ T → InKOZSafe K R_KOZ (r t_f) (r_deb t_f) →
@@ -1468,8 +1484,8 @@ private lemma aux_47_target2_exact :
   refine ⟨?_, ?_, ?_, ?_⟩
   · intro p T t_f tr coast h0 hT hcoast
     exact aux_44_target2_part1_tube p T t_f tr coast h0 hT hcoast
-  · intro p K R_KOZ T r_deb tr hR hbar t_f ht_f coast hcoast
-    exact aux_44_target2_part2_drift_safe p K R_KOZ T t_f r_deb tr coast ht_f.1 ht_f.2 hR hcoast (hbar t_f ht_f)
+  · intro p K R_KOZ t_commit T r_deb tr hR htc _htcT hbar t_f ht_f coast hcoast
+    exact aux_44_target2_part2_drift_safe p K R_KOZ T t_f r_deb tr coast (le_trans (le_of_lt htc) ht_f.1) ht_f.2 hR hcoast (hbar t_f ht_f)
   · intro K R_KOZ t_f T al r r_deb htf hsafe hder t ht
     have h0 : 0 ≤ kozQuad K.P (vecSub (r t_f) (r_deb t_f)) - R_KOZ ^ 2 := sub_nonneg.mpr hsafe
     have hres := aux_45_target2_part3_cbf t_f T htf al (fun s => kozQuad K.P (vecSub (r s) (r_deb s)) - R_KOZ ^ 2) h0 hder t ht
@@ -1873,111 +1889,135 @@ private lemma aux_49_koz_part :
     have hpos : 0 < R_KOZ ^ 2 := pow_pos hR 2
     linarith
 
-private lemma aux_78_hcw_sens_bound (n τ : ℝ) (hn : 0 < n) (hτ : 0 ≤ τ) (w : Vec3) :
-    vecNorm (hcwCoastPos n vecZero w τ) ≤ hcwSensBound n τ * vecNorm w := by
-  have hθ : 0 ≤ n * τ := mul_nonneg hn.le hτ
-  have hn' : n ≠ 0 := hn.ne'
-  have hs1 : Real.sin (n * τ) ^ 2 ≤ 1 := by
-    have h := Real.sin_sq_add_cos_sq (n * τ)
-    nlinarith [sq_nonneg (Real.cos (n * τ))]
-  have hc1 : (1 - Real.cos (n * τ)) ^ 2 ≤ 4 := by
-    have h1 : -1 ≤ Real.cos (n * τ) := Real.neg_one_le_cos _
-    have h2 : Real.cos (n * τ) ≤ 1 := Real.cos_le_one _
-    nlinarith [sq_nonneg (Real.cos (n * τ))]
-  have hs2 : (4 * Real.sin (n * τ) - 3 * (n * τ)) ^ 2 ≤ (3 * (n * τ) + 4) ^ 2 := by
-    have h1 : -1 ≤ Real.sin (n * τ) := Real.neg_one_le_sin _
-    have h2 : Real.sin (n * τ) ≤ 1 := Real.sin_le_one _
-    nlinarith [sq_nonneg (4 * Real.sin (n * τ) - 3 * (n * τ) + (3 * (n * τ) + 4)),
-      sq_nonneg (4 * Real.sin (n * τ) - 3 * (n * τ) - (3 * (n * τ) + 4))]
-  have hnn : ∀ x : Vec3, 0 ≤ vecNormSq x := by
-    intro x
-    simp only [vecNormSq, vecDot]
-    nlinarith [sq_nonneg (x 0), sq_nonneg (x 1), sq_nonneg (x 2)]
-  have hS : 0 ≤ 3 * τ + 7 / n := by
-    have h1 : 0 ≤ 7 / n := div_nonneg (by norm_num) hn.le
+private lemma aux_78_hcwSpecNorm_nonneg (n τ : ℝ) (hn : 0 < n) :
+    0 ≤ hcwSpecNorm n τ := by
+  exact div_nonneg (Real.sqrt_nonneg _) hn.le
+
+private lemma aux_78_hcwSpecNorm_pos (n τ : ℝ) (hn : 0 < n) (hτ : 0 < τ) :
+    0 < hcwSpecNorm n τ := by
+  unfold hcwSpecNorm
+  set θ := n * τ
+  set a := Real.sin θ
+  set b := 2 * (1 - Real.cos θ)
+  set d := 4 * Real.sin θ - 3 * θ
+  set tr := a ^ 2 + 2 * b ^ 2 + d ^ 2
+  set det := a * d + b ^ 2
+  have hθpos : 0 < θ := mul_pos hn hτ
+  have htr_pos : 0 < tr := by
+    by_contra hle
+    push Not at hle
+    have ha0 : a = 0 := by nlinarith [sq_nonneg a, sq_nonneg b, sq_nonneg d]
+    have hd0 : d = 0 := by nlinarith [sq_nonneg a, sq_nonneg b, sq_nonneg d]
+    have : θ = 0 := by linarith [ha0, hd0]
     linarith
-  have hw : vecNormSq w = w 0 ^ 2 + w 1 ^ 2 + w 2 ^ 2 := by
-    simp only [vecNormSq, vecDot]
-    ring
-  have hsum : n ^ 2 * vecNormSq (hcwCoastPos n vecZero w τ)
-      = (Real.sin (n * τ) * w 0 + 2 * (1 - Real.cos (n * τ)) * w 1) ^ 2
-        + (-(2 * (1 - Real.cos (n * τ))) * w 0 + (4 * Real.sin (n * τ) - 3 * (n * τ)) * w 1) ^ 2
-        + (Real.sin (n * τ) * w 2) ^ 2 := by
+  have hnum_pos : 0 < (tr + Real.sqrt (tr ^ 2 - 4 * det ^ 2)) / 2 := by
+    have hsq := Real.sqrt_nonneg (tr ^ 2 - 4 * det ^ 2)
+    linarith
+  exact div_pos (Real.sqrt_pos.mpr hnum_pos) hn
+
+private lemma aux_78_hcwSpecNorm_continuous (n : ℝ) : Continuous (hcwSpecNorm n) := by
+  unfold hcwSpecNorm
+  fun_prop
+
+private lemma aux_78_hcw_sens_bound (n τ : ℝ) (hn : 0 < n) (w : Vec3) :
+    vecNorm (hcwCoastPos n vecZero w τ) ≤ hcwSpecNorm n τ * vecNorm w := by
+  set θ := n * τ
+  set a := Real.sin θ
+  set b := 2 * (1 - Real.cos θ)
+  set d := 4 * Real.sin θ - 3 * θ
+  set tr := a ^ 2 + 2 * b ^ 2 + d ^ 2
+  set det := a * d + b ^ 2
+  set disc := tr ^ 2 - 4 * det ^ 2
+  set lam := (tr + Real.sqrt disc) / 2
+  have hdisc_eq : disc = (a - d) ^ 2 * ((a + d) ^ 2 + 4 * b ^ 2) := by
+    dsimp only [disc, tr, det]; ring
+  have hdisc_nn : 0 ≤ disc := by
+    rw [hdisc_eq]
+    exact mul_nonneg (sq_nonneg _) (by nlinarith [sq_nonneg (a + d), sq_nonneg b])
+  have hsqrt_sq : Real.sqrt disc ^ 2 = disc := Real.sq_sqrt hdisc_nn
+  have hchar : lam ^ 2 - tr * lam + det ^ 2 = 0 := by
+    dsimp only [lam]
+    nlinarith [hsqrt_sq]
+  have htr_nn : 0 ≤ tr := by
+    dsimp only [tr]; nlinarith [sq_nonneg a, sq_nonneg b, sq_nonneg d]
+  have hlam_nn : 0 ≤ lam := by
+    dsimp only [lam]; linarith [Real.sqrt_nonneg disc]
+  set p := lam - (a ^ 2 + b ^ 2)
+  set r := lam - (b ^ 2 + d ^ 2)
+  set q := b * (a - d)
+  have hpr_eq : p * r - q ^ 2 = 0 := by
+    have h1 : p * r - q ^ 2 = lam ^ 2 - tr * lam + det ^ 2 := by
+      dsimp only [p, r, q, tr, det]; ring
+    rw [h1, hchar]
+  have hpr_sum : 0 ≤ p + r := by
+    have h1 : p + r = Real.sqrt disc := by
+      dsimp only [p, r, lam, tr]; ring
+    rw [h1]; exact Real.sqrt_nonneg _
+  have hp_nn : 0 ≤ p := by
+    by_contra hp
+    push Not at hp
+    have hr_pos : 0 < r := by linarith
+    nlinarith [sq_nonneg q, hpr_eq]
+  have hr_nn : 0 ≤ r := by
+    by_contra hr
+    push Not at hr
+    have hp_pos : 0 < p := by linarith
+    nlinarith [sq_nonneg q, hpr_eq]
+  have hquad2 : (a * w 0 + b * w 1) ^ 2 + (-b * w 0 + d * w 1) ^ 2 ≤
+      lam * (w 0 ^ 2 + w 1 ^ 2) := by
+    have hdiff : lam * (w 0 ^ 2 + w 1 ^ 2) -
+        ((a * w 0 + b * w 1) ^ 2 + (-b * w 0 + d * w 1) ^ 2) =
+        p * w 0 ^ 2 - 2 * q * w 0 * w 1 + r * w 1 ^ 2 := by
+      dsimp only [p, r, q]; ring
+    have hnn : 0 ≤ p * w 0 ^ 2 - 2 * q * w 0 * w 1 + r * w 1 ^ 2 := by
+      rcases eq_or_lt_of_le hp_nn with hp0 | hppos
+      · have hq0 : q = 0 := by
+          have : q ^ 2 = 0 := by rw [← hp0, zero_mul] at hpr_eq; linarith
+          exact sq_eq_zero_iff.mp this
+        rw [← hp0, hq0]
+        have hrw : 0 ≤ r * w 1 ^ 2 := mul_nonneg hr_nn (sq_nonneg _)
+        linarith
+      · have hmul : p * (p * w 0 ^ 2 - 2 * q * w 0 * w 1 + r * w 1 ^ 2) =
+            (p * w 0 - q * w 1) ^ 2 + (p * r - q ^ 2) * w 1 ^ 2 := by ring
+        rw [hpr_eq, zero_mul, add_zero] at hmul
+        have hpos_prod : 0 ≤ p * (p * w 0 ^ 2 - 2 * q * w 0 * w 1 + r * w 1 ^ 2) := by
+          rw [hmul]; exact sq_nonneg _
+        exact nonneg_of_mul_nonneg_right hpos_prod hppos
+    linarith
+  have ha_le_lam : a ^ 2 ≤ lam := by
+    dsimp only [p] at hp_nn; nlinarith [sq_nonneg b]
+  have hsum : n ^ 2 * vecNormSq (hcwCoastPos n vecZero w τ) =
+      (a * w 0 + b * w 1) ^ 2 + (-b * w 0 + d * w 1) ^ 2 + (a * w 2) ^ 2 := by
+    dsimp only [a, b, d, θ]
     simp only [vecNormSq, vecDot, hcwCoastPos, vecZero,
-      Matrix.cons_val_zero,
-      Matrix.cons_val_one, Matrix.head_cons, Matrix.cons_val_two, Matrix.tail_cons,
-      mul_zero, add_zero, zero_add]
-    field_simp
+      Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.head_cons,
+      Matrix.cons_val_two, Matrix.tail_cons, mul_zero, add_zero, zero_add]
+    have hn' : n ≠ 0 := hn.ne'
+    field_simp [hn']
     ring
-  have hTnn : 0 ≤ w 0 ^ 2 + w 1 ^ 2 + w 2 ^ 2 := by
-    nlinarith [sq_nonneg (w 0), sq_nonneg (w 1), sq_nonneg (w 2)]
-  have hPleT : w 0 ^ 2 + w 1 ^ 2 ≤ w 0 ^ 2 + w 1 ^ 2 + w 2 ^ 2 := by
-    nlinarith [sq_nonneg (w 2)]
-  have h1 : (Real.sin (n * τ) * w 0 + 2 * (1 - Real.cos (n * τ)) * w 1) ^ 2
-      ≤ (Real.sin (n * τ) ^ 2 + (2 * (1 - Real.cos (n * τ))) ^ 2) * (w 0 ^ 2 + w 1 ^ 2) := by
-    nlinarith [sq_nonneg (Real.sin (n * τ) * w 1 - 2 * (1 - Real.cos (n * τ)) * w 0)]
-  have h2 : (-(2 * (1 - Real.cos (n * τ))) * w 0
-        + (4 * Real.sin (n * τ) - 3 * (n * τ)) * w 1) ^ 2
-      ≤ ((2 * (1 - Real.cos (n * τ))) ^ 2 + (4 * Real.sin (n * τ) - 3 * (n * τ)) ^ 2)
-        * (w 0 ^ 2 + w 1 ^ 2) := by
-    nlinarith [sq_nonneg (2 * (1 - Real.cos (n * τ)) * w 1
-      + (4 * Real.sin (n * τ) - 3 * (n * τ)) * w 0)]
-  have h3 : (Real.sin (n * τ) * w 2) ^ 2
-      ≤ Real.sin (n * τ) ^ 2 * (w 0 ^ 2 + w 1 ^ 2 + w 2 ^ 2) := by
-    nlinarith [sq_nonneg (Real.sin (n * τ)), sq_nonneg (w 0), sq_nonneg (w 1),
-      mul_nonneg (sq_nonneg (Real.sin (n * τ)))
-        (add_nonneg (sq_nonneg (w 0)) (sq_nonneg (w 1)))]
-  have hcoeffnn : 0 ≤ Real.sin (n * τ) ^ 2 + (2 * (1 - Real.cos (n * τ))) ^ 2
-      + ((2 * (1 - Real.cos (n * τ))) ^ 2 + (4 * Real.sin (n * τ) - 3 * (n * τ)) ^ 2) := by
-    nlinarith [sq_nonneg (Real.sin (n * τ)), sq_nonneg (2 * (1 - Real.cos (n * τ))),
-      sq_nonneg (4 * Real.sin (n * τ) - 3 * (n * τ))]
-  have hcoeff : Real.sin (n * τ) ^ 2 + (2 * (1 - Real.cos (n * τ))) ^ 2
-        + ((2 * (1 - Real.cos (n * τ))) ^ 2 + (4 * Real.sin (n * τ) - 3 * (n * τ)) ^ 2)
-        + Real.sin (n * τ) ^ 2 ≤ (3 * (n * τ) + 7) ^ 2 := by
-    nlinarith [hs2, hθ, Real.sin_sq_add_cos_sq (n * τ), sq_nonneg (Real.sin (n * τ)),
-      Real.neg_one_le_cos (n * τ), Real.cos_le_one (n * τ), sq_nonneg (Real.cos (n * τ))]
-  have hsum_le : (Real.sin (n * τ) * w 0 + 2 * (1 - Real.cos (n * τ)) * w 1) ^ 2
-        + (-(2 * (1 - Real.cos (n * τ))) * w 0 + (4 * Real.sin (n * τ) - 3 * (n * τ)) * w 1) ^ 2
-        + (Real.sin (n * τ) * w 2) ^ 2
-      ≤ (3 * (n * τ) + 7) ^ 2 * (w 0 ^ 2 + w 1 ^ 2 + w 2 ^ 2) := by
-    calc (Real.sin (n * τ) * w 0 + 2 * (1 - Real.cos (n * τ)) * w 1) ^ 2
-          + (-(2 * (1 - Real.cos (n * τ))) * w 0 + (4 * Real.sin (n * τ) - 3 * (n * τ)) * w 1) ^ 2
-          + (Real.sin (n * τ) * w 2) ^ 2
-        ≤ (Real.sin (n * τ) ^ 2 + (2 * (1 - Real.cos (n * τ))) ^ 2) * (w 0 ^ 2 + w 1 ^ 2)
-          + ((2 * (1 - Real.cos (n * τ))) ^ 2 + (4 * Real.sin (n * τ) - 3 * (n * τ)) ^ 2)
-            * (w 0 ^ 2 + w 1 ^ 2)
-          + Real.sin (n * τ) ^ 2 * (w 0 ^ 2 + w 1 ^ 2 + w 2 ^ 2) :=
-        add_le_add (add_le_add h1 h2) h3
-      _ = (Real.sin (n * τ) ^ 2 + (2 * (1 - Real.cos (n * τ))) ^ 2
-          + ((2 * (1 - Real.cos (n * τ))) ^ 2 + (4 * Real.sin (n * τ) - 3 * (n * τ)) ^ 2))
-          * (w 0 ^ 2 + w 1 ^ 2)
-          + Real.sin (n * τ) ^ 2 * (w 0 ^ 2 + w 1 ^ 2 + w 2 ^ 2) := by ring
-      _ ≤ (Real.sin (n * τ) ^ 2 + (2 * (1 - Real.cos (n * τ))) ^ 2
-          + ((2 * (1 - Real.cos (n * τ))) ^ 2 + (4 * Real.sin (n * τ) - 3 * (n * τ)) ^ 2))
-          * (w 0 ^ 2 + w 1 ^ 2 + w 2 ^ 2)
-          + Real.sin (n * τ) ^ 2 * (w 0 ^ 2 + w 1 ^ 2 + w 2 ^ 2) :=
-        by have hle := mul_le_mul_of_nonneg_left hPleT hcoeffnn; linarith
-      _ = (Real.sin (n * τ) ^ 2 + (2 * (1 - Real.cos (n * τ))) ^ 2
-          + ((2 * (1 - Real.cos (n * τ))) ^ 2 + (4 * Real.sin (n * τ) - 3 * (n * τ)) ^ 2)
-          + Real.sin (n * τ) ^ 2) * (w 0 ^ 2 + w 1 ^ 2 + w 2 ^ 2) := by ring
-      _ ≤ (3 * (n * τ) + 7) ^ 2 * (w 0 ^ 2 + w 1 ^ 2 + w 2 ^ 2) :=
-        mul_le_mul_of_nonneg_right hcoeff hTnn
-  have hsq : vecNormSq (hcwCoastPos n vecZero w τ) ≤ (3 * τ + 7 / n) ^ 2 * vecNormSq w := by
-    have hgoal : n ^ 2 * vecNormSq (hcwCoastPos n vecZero w τ)
-        ≤ n ^ 2 * ((3 * τ + 7 / n) ^ 2 * vecNormSq w) := by
+  have hw : vecNormSq w = w 0 ^ 2 + w 1 ^ 2 + w 2 ^ 2 := by
+    simp only [vecNormSq, vecDot]; ring
+  have h3 : (a * w 2) ^ 2 ≤ lam * w 2 ^ 2 := by
+    have : (a * w 2) ^ 2 = a ^ 2 * w 2 ^ 2 := by ring
+    rw [this]; exact mul_le_mul_of_nonneg_right ha_le_lam (sq_nonneg _)
+  have hsq : vecNormSq (hcwCoastPos n vecZero w τ) ≤ (Real.sqrt lam / n) ^ 2 * vecNormSq w := by
+    have hgoal : n ^ 2 * vecNormSq (hcwCoastPos n vecZero w τ) ≤
+        n ^ 2 * ((Real.sqrt lam / n) ^ 2 * vecNormSq w) := by
       rw [hsum, hw]
-      have heq : n ^ 2 * ((3 * τ + 7 / n) ^ 2 * (w 0 ^ 2 + w 1 ^ 2 + w 2 ^ 2))
-          = (3 * (n * τ) + 7) ^ 2 * (w 0 ^ 2 + w 1 ^ 2 + w 2 ^ 2) := by
-        field_simp
-      rw [heq]
-      exact hsum_le
+      have hn' : n ≠ 0 := hn.ne'
+      have heq : n ^ 2 * ((Real.sqrt lam / n) ^ 2 * (w 0 ^ 2 + w 1 ^ 2 + w 2 ^ 2)) =
+          lam * (w 0 ^ 2 + w 1 ^ 2) + lam * w 2 ^ 2 := by
+        rw [div_pow, Real.sq_sqrt hlam_nn]
+        field_simp [hn']
+      rw [heq]; linarith
     exact le_of_mul_le_mul_left hgoal (pow_pos hn 2)
-  have hbound : hcwSensBound n τ = 3 * τ + 7 / n := rfl
+  have hbound : hcwSpecNorm n τ = Real.sqrt lam / n := rfl
   rw [hbound]
   simp only [vecNorm]
-  have hsqrt : Real.sqrt ((3 * τ + 7 / n) ^ 2 * vecNormSq w)
-      = (3 * τ + 7 / n) * Real.sqrt (vecNormSq w) := by
-    rw [Real.sqrt_mul (by nlinarith [sq_nonneg (3 * τ + 7 / n)]), Real.sqrt_sq hS]
+  have hSn : 0 ≤ Real.sqrt lam / n := div_nonneg (Real.sqrt_nonneg _) hn.le
+  have hsqrt : Real.sqrt ((Real.sqrt lam / n) ^ 2 * vecNormSq w) =
+      (Real.sqrt lam / n) * Real.sqrt (vecNormSq w) := by
+    rw [Real.sqrt_mul (sq_nonneg _), Real.sqrt_sq hSn]
   rw [← hsqrt]
   exact Real.sqrt_le_sqrt hsq
 
@@ -2091,10 +2131,11 @@ private lemma aux_78_vecNorm_add_le (x y : Vec3) :
   rw [Real.sqrt_sq hnn] at h
   exact h
 
-private lemma aux_78_sens_mono (n T t : ℝ) (_hn : 0 < n) (ht0 : 0 ≤ t) (_htT : t ≤ T) :
-    hcwSensBound n (T - t) ≤ hcwSensBound n T := by
-  simp only [hcwSensBound]
-  linarith
+private lemma aux_78_hcwSpecSup_ge (n T τ : ℝ) (hτ0 : 0 ≤ τ) (hτT : τ ≤ T) :
+    hcwSpecNorm n τ ≤ hcwSpecSup n T := by
+  have hbdd : BddAbove (hcwSpecNorm n '' Set.Icc (0 : ℝ) T) :=
+    (isCompact_Icc.image (aux_78_hcwSpecNorm_continuous n)).bddAbove
+  exact le_csSup hbdd ⟨τ, ⟨hτ0, hτT⟩, rfl⟩
 
 private lemma aux_80_camAnisoCost_star (α c₁ R_KOZ : ℝ) :
     camAnisoCost α c₁ ![0, -R_KOZ, 0] = (R_KOZ + c₁) ^ 2 := by
@@ -2394,25 +2435,24 @@ private lemma aux_82_koz_strict_ball (K : KOZMatrix) (R_KOZ ε : ℝ) (r_ref r_d
     exact hgoal
   exact ⟨hlin, aux_81_koz_outer_safe K R_KOZ r_ref r_deb r hR hsafe_ref hlin⟩
 
-private lemma aux_82_sens_pos (p : OrbitalParams) (τ : ℝ) (hτ : 0 ≤ τ) : 0 < hcwSensBound p.n τ := by
-  have hn : 0 < p.n := p.hn
-  have h7 : (0 : ℝ) < 7 / p.n := div_pos (by norm_num) hn
-  simp only [hcwSensBound]
-  linarith [hτ, h7]
+private lemma aux_82_sens_pos (p : OrbitalParams) (T : ℝ) (hT : 0 < T) :
+    0 < hcwSpecSup p.n T :=
+  lt_of_lt_of_le (aux_78_hcwSpecNorm_pos p.n T p.hn hT)
+    (aux_78_hcwSpecSup_ge p.n T T hT.le le_rfl)
 
-private lemma aux_82_drift_deriv (p : OrbitalParams) (T t : ℝ) : HasDerivAt (fun s => hcwPertDriftIntegral p.n p.δ_pert (T - s)) (-p.δ_pert * hcwSensBound p.n (T - t)) t := by
-  have hτ : HasDerivAt (fun s => T - s) (-1) t := (hasDerivAt_id t).const_sub T
-  have hlin : HasDerivAt (fun s => (7 / p.n) * (T - s)) ((7 / p.n) * (-1)) t := hτ.const_mul _
-  have hquad : HasDerivAt (fun s => (3 / 2 : ℝ) * (T - s) ^ 2) ((3 / 2 : ℝ) * (2 * (T - t) * (-1))) t := by
-    simpa using (hτ.pow 2).const_mul (3 / 2 : ℝ)
-  have hsum := (hquad.add hlin).const_mul p.δ_pert
-  have hfun : (fun s => hcwPertDriftIntegral p.n p.δ_pert (T - s)) = (fun s => p.δ_pert * ((3 / 2 : ℝ) * (T - s) ^ 2 + (7 / p.n) * (T - s))) := by
-    funext s
-    simp only [hcwPertDriftIntegral]
-    ring
-  rw [hfun]
-  refine hsum.congr_deriv ?_
-  simp only [hcwSensBound]
+private lemma aux_82_drift_deriv (p : OrbitalParams) (T t : ℝ) :
+    HasDerivAt (fun s => hcwPertDriftIntegral p.n p.δ_pert (T - s))
+      (-p.δ_pert * hcwSpecNorm p.n (T - t)) t := by
+  have hcont : Continuous (hcwSpecNorm p.n) := aux_78_hcwSpecNorm_continuous p.n
+  have hint : HasDerivAt (fun u => ∫ s in (0 : ℝ)..u, hcwSpecNorm p.n s)
+      (hcwSpecNorm p.n (T - t)) (T - t) :=
+    intervalIntegral.integral_hasDerivAt_right
+      (hcont.intervalIntegrable _ _)
+      (hcont.stronglyMeasurableAtFilter _ _)
+      hcont.continuousAt
+  have hsub : HasDerivAt (fun s => T - s) (-1) t := (hasDerivAt_id t).const_sub T
+  have hcomp := (hint.comp t hsub).const_mul p.δ_pert
+  refine hcomp.congr_deriv ?_
   ring
 
 private lemma aux_84_vecDot_self (x : Vec3) : vecDot x x = vecNormSq x := by
@@ -2519,7 +2559,7 @@ private lemma aux_84_hcw_adj_deriv (p : OrbitalParams) (T : ℝ) (tr : RelTraj T
       field_simp [hn0, hm0]
       ring_nf
 
-private lemma aux_84_phase_deriv_le (p : OrbitalParams) (T : ℝ) (hT : 0 ≤ T)
+private lemma aux_84_phase_deriv_le (p : OrbitalParams) (T : ℝ) (hT : 0 < T)
     (lam : Vec3) (hlam : vecNorm lam ≤ 1) (tr : RelTraj T)
     (htr : SatisfiesPerturbedHCW p T tr) (t : ℝ) (ht : t ∈ Set.Icc 0 T) :
     ∃ a' : ℝ,
@@ -2544,21 +2584,22 @@ private lemma aux_84_phase_deriv_le (p : OrbitalParams) (T : ℝ) (hT : 0 ≤ T)
       simp [vecDot]
     · simp [vecDot]
   have hdrift := aux_82_drift_deriv p T t
-  have hphase := (hvec.add hdrift).div_const (p.v_e * hcwSensBound p.n T)
+  have hphase := (hvec.add hdrift).div_const (p.v_e * hcwSpecSup p.n T)
   refine ⟨(vecDot lam (hcwCoastPos p.n vecZero
       (vecAdd (vecScale (1 / tr.m t) (tr.u t)) (tr.d_pert t)) (T - t)) +
-      -p.δ_pert * hcwSensBound p.n (T - t)) / (p.v_e * hcwSensBound p.n T), ?_, ?_⟩
+      -p.δ_pert * hcwSpecNorm p.n (T - t)) / (p.v_e * hcwSpecSup p.n T), ?_, ?_⟩
   · convert hphase using 1
     funext s
     simp [dualHJBPhase]
   · have hTt : 0 ≤ T - t := by linarith [ht.2]
-    have hSTt_pos : 0 < hcwSensBound p.n (T - t) := aux_82_sens_pos p (T - t) hTt
-    have hST_pos : 0 < hcwSensBound p.n T := aux_82_sens_pos p T hT
+    have hTt_le : T - t ≤ T := by linarith [ht.1]
+    have hSTt_nn : 0 ≤ hcwSpecNorm p.n (T - t) := aux_78_hcwSpecNorm_nonneg p.n (T - t) p.hn
+    have hST_pos : 0 < hcwSpecSup p.n T := aux_82_sens_pos p T hT
     have hΦnorm : vecNorm (hcwCoastPos p.n vecZero
         (vecAdd (vecScale (1 / tr.m t) (tr.u t)) (tr.d_pert t)) (T - t)) ≤
-        hcwSensBound p.n (T - t) *
+        hcwSpecNorm p.n (T - t) *
           vecNorm (vecAdd (vecScale (1 / tr.m t) (tr.u t)) (tr.d_pert t)) :=
-      aux_78_hcw_sens_bound p.n (T - t) p.hn hTt _
+      aux_78_hcw_sens_bound p.n (T - t) p.hn _
     have hdot : vecDot lam (hcwCoastPos p.n vecZero
         (vecAdd (vecScale (1 / tr.m t) (tr.u t)) (tr.d_pert t)) (T - t)) ≤
         vecNorm (hcwCoastPos p.n vecZero
@@ -2575,41 +2616,41 @@ private lemma aux_84_phase_deriv_le (p : OrbitalParams) (T : ℝ) (hT : 0 ≤ T)
       linarith [h1, h2, h3]
     have hnum_le : vecDot lam (hcwCoastPos p.n vecZero
         (vecAdd (vecScale (1 / tr.m t) (tr.u t)) (tr.d_pert t)) (T - t)) +
-        -p.δ_pert * hcwSensBound p.n (T - t) ≤
-        hcwSensBound p.n (T - t) * (vecNorm (tr.u t) / tr.m t) := by
-      have hmul := mul_le_mul_of_nonneg_left hw_norm (le_of_lt hSTt_pos)
-      have heq : hcwSensBound p.n (T - t) * (vecNorm (tr.u t) / tr.m t + p.δ_pert) +
-          -p.δ_pert * hcwSensBound p.n (T - t) =
-          hcwSensBound p.n (T - t) * (vecNorm (tr.u t) / tr.m t) := by ring
+        -p.δ_pert * hcwSpecNorm p.n (T - t) ≤
+        hcwSpecNorm p.n (T - t) * (vecNorm (tr.u t) / tr.m t) := by
+      have hmul := mul_le_mul_of_nonneg_left hw_norm hSTt_nn
+      have heq : hcwSpecNorm p.n (T - t) * (vecNorm (tr.u t) / tr.m t + p.δ_pert) +
+          -p.δ_pert * hcwSpecNorm p.n (T - t) =
+          hcwSpecNorm p.n (T - t) * (vecNorm (tr.u t) / tr.m t) := by ring
       linarith [hdot, hΦnorm, hmul, heq]
-    have hden_pos : 0 < p.v_e * hcwSensBound p.n T := mul_pos hv_e hST_pos
+    have hden_pos : 0 < p.v_e * hcwSpecSup p.n T := mul_pos hv_e hST_pos
     have hstep1 : (vecDot lam (hcwCoastPos p.n vecZero
         (vecAdd (vecScale (1 / tr.m t) (tr.u t)) (tr.d_pert t)) (T - t)) +
-        -p.δ_pert * hcwSensBound p.n (T - t)) / (p.v_e * hcwSensBound p.n T) ≤
-        (hcwSensBound p.n (T - t) * (vecNorm (tr.u t) / tr.m t)) /
-          (p.v_e * hcwSensBound p.n T) := by
+        -p.δ_pert * hcwSpecNorm p.n (T - t)) / (p.v_e * hcwSpecSup p.n T) ≤
+        (hcwSpecNorm p.n (T - t) * (vecNorm (tr.u t) / tr.m t)) /
+          (p.v_e * hcwSpecSup p.n T) := by
       gcongr
-    have hmono : hcwSensBound p.n (T - t) ≤ hcwSensBound p.n T :=
-      aux_78_sens_mono p.n T t p.hn ht.1 ht.2
+    have hmono : hcwSpecNorm p.n (T - t) ≤ hcwSpecSup p.n T :=
+      aux_78_hcwSpecSup_ge p.n T (T - t) hTt hTt_le
     have hU : 0 ≤ vecNorm (tr.u t) / tr.m t :=
       div_nonneg (aux_81_vecNorm_nonneg _) (le_of_lt hmpos)
-    have hstep2 : hcwSensBound p.n (T - t) * (vecNorm (tr.u t) / tr.m t) ≤
-        hcwSensBound p.n T * (vecNorm (tr.u t) / tr.m t) :=
+    have hstep2 : hcwSpecNorm p.n (T - t) * (vecNorm (tr.u t) / tr.m t) ≤
+        hcwSpecSup p.n T * (vecNorm (tr.u t) / tr.m t) :=
       mul_le_mul_of_nonneg_right hmono hU
-    have hstep3 : (hcwSensBound p.n (T - t) * (vecNorm (tr.u t) / tr.m t)) /
-        (p.v_e * hcwSensBound p.n T) ≤
-        (hcwSensBound p.n T * (vecNorm (tr.u t) / tr.m t)) /
-          (p.v_e * hcwSensBound p.n T) := by
+    have hstep3 : (hcwSpecNorm p.n (T - t) * (vecNorm (tr.u t) / tr.m t)) /
+        (p.v_e * hcwSpecSup p.n T) ≤
+        (hcwSpecSup p.n T * (vecNorm (tr.u t) / tr.m t)) /
+          (p.v_e * hcwSpecSup p.n T) := by
       gcongr
-    have heq2 : (hcwSensBound p.n T * (vecNorm (tr.u t) / tr.m t)) /
-        (p.v_e * hcwSensBound p.n T) = vecNorm (tr.u t) / (p.v_e * tr.m t) := by
+    have heq2 : (hcwSpecSup p.n T * (vecNorm (tr.u t) / tr.m t)) /
+        (p.v_e * hcwSpecSup p.n T) = vecNorm (tr.u t) / (p.v_e * tr.m t) := by
       field_simp [hve0, hm0, ne_of_gt hST_pos]
     linarith [hstep1, hstep3, heq2]
 
 private lemma aux_84_target5_part1 :
     ∀ (p : OrbitalParams) (K : KOZMatrix) (R_KOZ T : ℝ) (r_deb : ℝ → Vec3)
       (lam : Vec3) (a_ref : ℝ),
-      0 ≤ T → vecNorm lam ≤ 1 →
+      0 < T → vecNorm lam ≤ 1 →
       IsDualHJBCertificate p K R_KOZ T r_deb (explicitDualHJB p T lam a_ref) := by
   intro p K R_KOZ T r_deb lam a_ref hT hlam
   simp only [IsDualHJBCertificate]
@@ -2656,7 +2697,7 @@ private lemma aux_84_target5_part1 :
 private lemma aux_84_target5_part2 :
     ∀ (p : OrbitalParams) (K : KOZMatrix) (R_KOZ T : ℝ) (r_deb : ℝ → Vec3)
       (tr : RelTraj T),
-      0 ≤ R_KOZ → 0 ≤ T → SatisfiesPerturbedHCW p T tr →
+      0 ≤ R_KOZ → 0 < T → SatisfiesPerturbedHCW p T tr →
       ContinuousOn (fun t => vecNorm (tr.u t)) (Set.Icc 0 T) →
       InKOZSafe K R_KOZ (tr.r T) (r_deb T) →
       hcwDualDvLB p K R_KOZ T (hcwCoastPos p.n (tr.r 0) (tr.v 0) T) (r_deb T) ≤
@@ -2706,10 +2747,10 @@ private lemma aux_84_target5_part2 :
     have hq := K.hSpecLower (vecSub (tr.r t) (r_deb t))
     linarith
   have hdual := aux_48_t3_part2_exact p K 0 T r_deb (tr.r 0) (tr.v 0) (tr.m 0)
-    (tr.r T) (tr.v T) V 0 hT hcert hterm tr hfeas0
-  have hmem0 : (0 : ℝ) ∈ Set.Icc 0 T := ⟨le_refl 0, hT⟩
+    (tr.r T) (tr.v T) V 0 hT.le hcert hterm tr hfeas0
+  have hmem0 : (0 : ℝ) ∈ Set.Icc 0 T := ⟨le_refl 0, hT.le⟩
   have hmT_eq : tr.m T = tr.m 0 * Real.exp (-Δv / p.v_e) :=
-    (aux_49_tsiol_part p T tr hT htr hcont).1
+    (aux_49_tsiol_part p T tr hT.le htr hcont).1
   have hm0pos : 0 < tr.m 0 := (htr 0 hmem0).1
   have ha_le : a T - a 0 ≤ Δv / p.v_e := by
     have h1 : tr.m 0 * (1 - Real.exp (a 0 - a T)) ≤ tr.m 0 * (1 - Real.exp (-Δv / p.v_e)) := by
@@ -2724,20 +2765,20 @@ private lemma aux_84_target5_part2 :
     have hneg : -Δv / p.v_e = -(Δv / p.v_e) := by ring
     rw [hneg] at h4
     linarith [h4]
-  have hST_pos : 0 < hcwSensBound p.n T := aux_82_sens_pos p T hT
-  have hST0 : hcwSensBound p.n T ≠ 0 := ne_of_gt hST_pos
+  have hST_pos : 0 < hcwSpecSup p.n T := aux_82_sens_pos p T hT
+  have hST0 : hcwSpecSup p.n T ≠ 0 := ne_of_gt hST_pos
   have ha_diff : a T - a 0 =
       (vecNorm diff - hcwPertDriftIntegral p.n p.δ_pert T) /
-        (p.v_e * hcwSensBound p.n T) := by
+        (p.v_e * hcwSpecSup p.n T) := by
     have hdot : vecDot lam diff = vecDot lam (tr.r T) - vecDot lam r_coast_T :=
       aux_84_vecDot_sub_left lam (tr.r T) r_coast_T
     have hdot' : vecDot lam (tr.r T) = vecNorm diff + vecDot lam r_coast_T := by
       linarith [hdot, hdotdiff]
     have h1 : a T = (vecDot lam (tr.r T) + hcwPertDriftIntegral p.n p.δ_pert 0) /
-        (p.v_e * hcwSensBound p.n T) := by
+        (p.v_e * hcwSpecSup p.n T) := by
       simp [ha_def, dualHJBPhase, aux_84_coast_zero]
     have h2 : a 0 = (vecDot lam r_coast_T + hcwPertDriftIntegral p.n p.δ_pert T) /
-        (p.v_e * hcwSensBound p.n T) := by
+        (p.v_e * hcwSpecSup p.n T) := by
       simp [ha_def, dualHJBPhase, hrcoast_def]
     have hdrift0 : hcwPertDriftIntegral p.n p.δ_pert 0 = 0 := by
       simp [hcwPertDriftIntegral]
@@ -2745,7 +2786,7 @@ private lemma aux_84_target5_part2 :
     field_simp [hve0, hST0]
     ring
   have hnorm_le : (vecNorm diff - hcwPertDriftIntegral p.n p.δ_pert T) /
-      hcwSensBound p.n T ≤ Δv := by
+      hcwSpecSup p.n T ≤ Δv := by
     have h1 : p.v_e * (a T - a 0) ≤ Δv := by
       have h2 := mul_le_mul_of_nonneg_left ha_le (le_of_lt hv_e)
       have heq : p.v_e * (Δv / p.v_e) = Δv := by field_simp [hve0]
@@ -2753,9 +2794,9 @@ private lemma aux_84_target5_part2 :
       exact h2
     rw [ha_diff] at h1
     have heq : p.v_e * ((vecNorm diff - hcwPertDriftIntegral p.n p.δ_pert T) /
-        (p.v_e * hcwSensBound p.n T)) =
+        (p.v_e * hcwSpecSup p.n T)) =
         (vecNorm diff - hcwPertDriftIntegral p.n p.δ_pert T) /
-          hcwSensBound p.n T := by field_simp [hve0, hST0]
+          hcwSpecSup p.n T := by field_simp [hve0, hST0]
     rw [heq] at h1
     exact h1
   have hRle : R_KOZ ≤ kozDist K (tr.r T) (r_deb T) := by
@@ -2773,13 +2814,13 @@ private lemma aux_84_target5_part2 :
     linarith [hRle, htri]
   have hlb_le : hcwDualDvLB p K R_KOZ T r_coast_T (r_deb T) ≤ Δv := by
     have h1 : ((R_KOZ - kozDist K r_coast_T (r_deb T)) / Real.sqrt K.lamMax -
-        hcwPertDriftIntegral p.n p.δ_pert T) / hcwSensBound p.n T ≤
+        hcwPertDriftIntegral p.n p.δ_pert T) / hcwSpecSup p.n T ≤
         (vecNorm diff - hcwPertDriftIntegral p.n p.δ_pert T) /
-          hcwSensBound p.n T := by
+          hcwSpecSup p.n T := by
       gcongr
     have h2 : hcwDualDvLB p K R_KOZ T r_coast_T (r_deb T) =
         ((R_KOZ - kozDist K r_coast_T (r_deb T)) / Real.sqrt K.lamMax -
-          hcwPertDriftIntegral p.n p.δ_pert T) / hcwSensBound p.n T := rfl
+          hcwPertDriftIntegral p.n p.δ_pert T) / hcwSpecSup p.n T := rfl
     rw [h2]
     exact le_trans h1 hnorm_le
   refine ⟨hlb_le, ?_⟩
@@ -2802,50 +2843,487 @@ private lemma aux_84_target5_part2 :
       tr.m 0 * (1 - Real.exp (-Δv / p.v_e)) := by ring
   linarith [hmass, heq]
 
+private lemma aux_84_one_sub_cos_le (θ : ℝ) : 1 - Real.cos θ ≤ θ ^ 2 / 2 := by
+  have h1 : 1 - Real.cos θ = 2 * Real.sin (θ / 2) ^ 2 := by
+    have hc := Real.cos_two_mul (θ / 2)
+    have hs := Real.sin_sq_add_cos_sq (θ / 2)
+    have heq : 2 * (θ / 2) = θ := by ring
+    rw [heq] at hc
+    nlinarith
+  have h2 : |Real.sin (θ / 2)| ≤ |θ / 2| := Real.abs_sin_le_abs
+  have h3 : Real.sin (θ / 2) ^ 2 ≤ (θ / 2) ^ 2 := by
+    nlinarith [sq_abs (Real.sin (θ / 2)), sq_abs (θ / 2), abs_nonneg (Real.sin (θ / 2)),
+      abs_nonneg (θ / 2)]
+  nlinarith
+
+private lemma aux_84_cos_le_quad (u : ℝ) (hu0 : 0 ≤ u) (hu1 : u ≤ Real.pi / 2) :
+    Real.cos u ≤ 1 - (3 / 10 : ℝ) * u ^ 2 := by
+  set f : ℝ → ℝ := fun x => 1 - (3 / 10 : ℝ) * x ^ 2 - Real.cos x
+  have hderiv : ∀ x ∈ Set.Icc (0 : ℝ) (Real.pi / 2),
+      HasDerivAt f (Real.sin x - (3 / 5 : ℝ) * x) x := by
+    intro x _
+    have h1 : HasDerivAt (fun x : ℝ => (1 : ℝ) - (3 / 10 : ℝ) * x ^ 2) (-(3 / 5 : ℝ) * x) x := by
+      have hp : HasDerivAt (fun y : ℝ => (3 / 10 : ℝ) * y ^ 2) ((3 / 10 : ℝ) * (2 * x)) x := by
+        simpa using (hasDerivAt_pow 2 x).const_mul (3 / 10 : ℝ)
+      have hsub := (hasDerivAt_const x (1 : ℝ)).sub hp
+      refine hsub.congr_deriv ?_
+      ring
+    convert h1.sub (Real.hasDerivAt_cos x) using 1
+    ring
+  have hmono : MonotoneOn f (Set.Icc (0 : ℝ) (Real.pi / 2)) := by
+    apply monotoneOn_of_deriv_nonneg (convex_Icc _ _)
+    · exact fun x hx => (hderiv x hx).continuousAt.continuousWithinAt
+    · intro x hx
+      exact (hderiv x (interior_subset hx)).differentiableAt.differentiableWithinAt
+    · intro x hx
+      have hx' : x ∈ Set.Icc (0 : ℝ) (Real.pi / 2) := interior_subset hx
+      rw [(hderiv x hx').deriv]
+      have hsin : (2 / Real.pi) * x ≤ Real.sin x := Real.mul_le_sin hx'.1 hx'.2
+      have hpi : Real.pi < 3.1416 := Real.pi_lt_d4
+      have hpi_pos : 0 < Real.pi := Real.pi_pos
+      have hcoef : (3 / 5 : ℝ) ≤ 2 / Real.pi := by
+        rw [le_div_iff₀ hpi_pos]; linarith
+      nlinarith [hx'.1]
+  have hf0 : f 0 = 0 := by simp [f]
+  have hfu : f 0 ≤ f u := hmono ⟨le_rfl, by positivity⟩ ⟨hu0, hu1⟩ hu0
+  dsimp only [f] at hfu
+  linarith
+
+private lemma aux_84_spec_le_frob (n τ : ℝ) (hn : 0 < n) :
+    let θ := n * τ
+    let tr := Real.sin θ ^ 2 + 2 * (2 * (1 - Real.cos θ)) ^ 2 + (4 * Real.sin θ - 3 * θ) ^ 2
+    hcwSpecNorm n τ ≤ Real.sqrt tr / n := by
+  intro θ tr
+  unfold hcwSpecNorm
+  set a := Real.sin θ
+  set b := 2 * (1 - Real.cos θ)
+  set d := 4 * Real.sin θ - 3 * θ
+  set det := a * d + b ^ 2
+  have htr_nn : 0 ≤ tr := by
+    dsimp only [tr]; nlinarith [sq_nonneg a, sq_nonneg b, sq_nonneg d]
+  have hsq_le : Real.sqrt (tr ^ 2 - 4 * det ^ 2) ≤ tr := by
+    rw [Real.sqrt_le_left htr_nn]
+    nlinarith [sq_nonneg det]
+  have hhalf : (tr + Real.sqrt (tr ^ 2 - 4 * det ^ 2)) / 2 ≤ tr := by linarith
+  exact div_le_div_of_nonneg_right (Real.sqrt_le_sqrt hhalf) hn.le
+
+private lemma aux_84_spec_bound_first_half (n τ : ℝ) (hn : 0 < n)
+    (hθ0 : 0 ≤ n * τ) (hθ1 : n * τ ≤ Real.pi / 2) :
+    hcwSpecNorm n τ ≤ ((3 / 2 : ℝ) * (n * τ) + (4 / 5 : ℝ) * (n * τ) ^ 2) / n := by
+  set θ := n * τ
+  have hsin_le : Real.sin θ ≤ θ := Real.sin_le hθ0
+  have hsin_ge : (2 / Real.pi) * θ ≤ Real.sin θ := Real.mul_le_sin hθ0 hθ1
+  have hsin_nn : 0 ≤ Real.sin θ := Real.sin_nonneg_of_nonneg_of_le_pi hθ0 (by linarith [Real.pi_pos])
+  have hcos_le : 1 - Real.cos θ ≤ θ ^ 2 / 2 := aux_84_one_sub_cos_le θ
+  have hcos_nn : 0 ≤ 1 - Real.cos θ := by linarith [Real.cos_le_one θ]
+  have hpi : Real.pi < 3.1416 := Real.pi_lt_d4
+  have hpi_pos : 0 < Real.pi := Real.pi_pos
+  have h2pi : (1 / 2 : ℝ) ≤ 2 / Real.pi := by rw [le_div_iff₀ hpi_pos]; linarith
+  have hd_lo : -θ ≤ 4 * Real.sin θ - 3 * θ := by nlinarith
+  have hd_hi : 4 * Real.sin θ - 3 * θ ≤ θ := by linarith
+  have hd_sq : (4 * Real.sin θ - 3 * θ) ^ 2 ≤ θ ^ 2 := by nlinarith
+  have ha_sq : Real.sin θ ^ 2 ≤ θ ^ 2 := by nlinarith
+  have hb_sq : 2 * (2 * (1 - Real.cos θ)) ^ 2 ≤ 2 * θ ^ 4 := by nlinarith
+  have htr_le : Real.sin θ ^ 2 + 2 * (2 * (1 - Real.cos θ)) ^ 2 + (4 * Real.sin θ - 3 * θ) ^ 2 ≤
+      ((3 / 2 : ℝ) * θ + (4 / 5 : ℝ) * θ ^ 2) ^ 2 := by
+    have hθ_ub : θ ≤ 1.571 := by linarith [Real.pi_lt_d4]
+    have hpoly : 2 * θ ^ 2 + 2 * θ ^ 4 ≤ ((3 / 2 : ℝ) * θ + (4 / 5 : ℝ) * θ ^ 2) ^ 2 := by
+      have hdiff : ((3 / 2 : ℝ) * θ + (4 / 5 : ℝ) * θ ^ 2) ^ 2 - (2 * θ ^ 2 + 2 * θ ^ 4) =
+          θ ^ 2 * ((1 / 4 : ℝ) + (12 / 5 : ℝ) * θ - (34 / 25 : ℝ) * θ ^ 2) := by ring
+      have hfac : 0 ≤ (1 / 4 : ℝ) + (12 / 5 : ℝ) * θ - (34 / 25 : ℝ) * θ ^ 2 := by nlinarith
+      nlinarith [sq_nonneg θ]
+    linarith
+  have hrhs_nn : 0 ≤ (3 / 2 : ℝ) * θ + (4 / 5 : ℝ) * θ ^ 2 := by nlinarith [sq_nonneg θ]
+  have hfrob := aux_84_spec_le_frob n τ hn
+  have hsq : Real.sqrt (Real.sin θ ^ 2 + 2 * (2 * (1 - Real.cos θ)) ^ 2 +
+      (4 * Real.sin θ - 3 * θ) ^ 2) ≤ (3 / 2 : ℝ) * θ + (4 / 5 : ℝ) * θ ^ 2 := by
+    rw [Real.sqrt_le_left hrhs_nn]; exact htr_le
+  exact le_trans hfrob (div_le_div_of_nonneg_right hsq hn.le)
+
+private lemma aux_84_poly_quad_le (u : ℝ) (hu0 : 0 ≤ u) (hu_ub : u ≤ 1.571) :
+    u ^ 2 + (32 - (782 / 100 : ℝ) * u ^ 2) +
+      (9425 / 1000 - (5546 / 1000) * u) ^ 2 ≤ (11 - (22 / 5 : ℝ) * u) ^ 2 := by
+  have hdiff : (11 - (22 / 5 : ℝ) * u) ^ 2 -
+      (u ^ 2 + (32 - (782 / 100 : ℝ) * u ^ 2) +
+        (9425 / 1000 - (5546 / 1000) * u) ^ 2) =
+      271 / 1600 + u * (77421 / 10000 - (1144529 / 250000) * u) := by ring
+  have hfac : 0 ≤ 77421 / 10000 - (1144529 / 250000 : ℝ) * u := by linarith
+  have hprod : 0 ≤ u * (77421 / 10000 - (1144529 / 250000 : ℝ) * u) := mul_nonneg hu0 hfac
+  linarith
+
+private lemma aux_84_poly_comb_le (u : ℝ) (hu0 : 0 ≤ u) (hcase : u ≤ 1 / 2) :
+    let C : ℝ := (109 / 10 : ℝ) ^ 2
+    u ^ 2 + 2 * (4 - (3 / 5 : ℝ) * u ^ 2) ^ 2 + (9425 / 1000 - (5546 / 1000) * u) ^ 2 ≤
+      12084 / 100 - (1045 / 10 : ℝ) * u + (224 / 10 : ℝ) * u ^ 2 ∧
+    C * (12084 / 100 - (1045 / 10 : ℝ) * u + (224 / 10 : ℝ) * u ^ 2) ≤
+      C ^ 2 + (16 - (107 / 10 : ℝ) * u) ^ 2 := by
+  intro C
+  constructor
+  · have hu2 : u ^ 2 ≤ 1 / 4 := by
+      calc u ^ 2 ≤ (1 / 2 : ℝ) ^ 2 := by gcongr
+        _ = 1 / 4 := by norm_num
+    have hu4 : u ^ 4 ≤ (1 / 4 : ℝ) * u ^ 2 := by
+      calc u ^ 4 = u ^ 2 * u ^ 2 := by ring
+        _ ≤ (1 / 4 : ℝ) * u ^ 2 := mul_le_mul_of_nonneg_right hu2 (sq_nonneg u)
+    have hdiff : (12084 / 100 - (1045 / 10 : ℝ) * u + (224 / 10 : ℝ) * u ^ 2) -
+        (u ^ 2 + 2 * (4 - (3 / 5 : ℝ) * u ^ 2) ^ 2 +
+          (9425 / 1000 - (5546 / 1000) * u) ^ 2) =
+        3 / 320 + (421 / 10000) * u + (60471 / 250000) * u ^ 2 - (18 / 25) * u ^ 4 := by ring
+    have hu4_b : (18 / 25 : ℝ) * u ^ 4 ≤ (18 / 100 : ℝ) * u ^ 2 := by linarith
+    have hu_nn : 0 ≤ (421 / 10000 : ℝ) * u := by positivity
+    have hu2_nn : 0 ≤ (15471 / 250000 : ℝ) * u ^ 2 := by positivity
+    linarith
+  · have hdiff : C ^ 2 + (16 - (107 / 10 : ℝ) * u) ^ 2 -
+        C * (12084 / 100 - (1045 / 10 : ℝ) * u + (224 / 10 : ℝ) * u ^ 2) =
+        148157 / 10000 + u * (2414649 / 200 - (1273427 / 500) * u) := by
+      dsimp only [C]; ring
+    have hfac : 0 ≤ 2414649 / 200 - (1273427 / 500 : ℝ) * u := by linarith
+    have hprod : 0 ≤ u * (2414649 / 200 - (1273427 / 500 : ℝ) * u) := mul_nonneg hu0 hfac
+    linarith
+
+private lemma aux_84_poly_tail_le (u : ℝ) (hcase : 1 / 2 ≤ u) (hu_ub : u ≤ 1.571) :
+    u ^ 2 + (32 - (782 / 100 : ℝ) * u ^ 2) + (9425 / 1000 - (5546 / 1000) * u) ^ 2 ≤
+      (109 / 10 : ℝ) ^ 2 := by
+  have hdiff : (109 / 10 : ℝ) ^ 2 -
+      (u ^ 2 + (32 - (782 / 100 : ℝ) * u ^ 2) + (9425 / 1000 - (5546 / 1000) * u) ^ 2) =
+      -3233 / 1600 + u * (1045421 / 10000 - (5984529 / 250000) * u) := by ring
+  have hfac : 66 ≤ 1045421 / 10000 - (5984529 / 250000 : ℝ) * u := by linarith
+  have hprod : 33 ≤ u * (1045421 / 10000 - (5984529 / 250000 : ℝ) * u) := by nlinarith
+  linarith
+
+private lemma aux_84_spec_cap_from_tr_det (tr det C : ℝ) (htr2C : tr ≤ 2 * C)
+    (hpoly : C * tr ≤ C ^ 2 + det ^ 2) :
+    (tr + Real.sqrt (tr ^ 2 - 4 * det ^ 2)) / 2 ≤ C := by
+  have hsqrt_le : Real.sqrt (tr ^ 2 - 4 * det ^ 2) ≤ 2 * C - tr := by
+    rw [Real.sqrt_le_left (by linarith)]
+    have hdiff : (2 * C - tr) ^ 2 - (tr ^ 2 - 4 * det ^ 2) = 4 * (C ^ 2 + det ^ 2 - C * tr) := by
+      ring
+    linarith
+  linarith
+
+private lemma aux_84_second_half_tr_ub (n τ : ℝ)
+    (hθ0 : Real.pi / 2 ≤ n * τ) (hθ1 : n * τ ≤ Real.pi) :
+    let θ := n * τ
+    let u := Real.pi - θ
+    let tr := Real.sin θ ^ 2 + 2 * (2 * (1 - Real.cos θ)) ^ 2 + (4 * Real.sin θ - 3 * θ) ^ 2
+    0 ≤ u ∧ u ≤ 1.571 ∧
+    Real.sin θ ≤ u ∧
+    4 - u ^ 2 ≤ 2 * (1 - Real.cos θ) ∧
+    4 * Real.sin θ - 3 * θ ≤ 0 ∧
+    -(4 * Real.sin θ - 3 * θ) ≤ 9425 / 1000 - (5546 / 1000) * u ∧
+    tr ≤ u ^ 2 + 2 * (4 - (3 / 5 : ℝ) * u ^ 2) ^ 2 + (9425 / 1000 - (5546 / 1000) * u) ^ 2 ∧
+    u ^ 2 + 2 * (4 - (3 / 5 : ℝ) * u ^ 2) ^ 2 + (9425 / 1000 - (5546 / 1000) * u) ^ 2 ≤
+      u ^ 2 + (32 - (782 / 100 : ℝ) * u ^ 2) + (9425 / 1000 - (5546 / 1000) * u) ^ 2 := by
+  intro θ u tr
+  have hu0 : 0 ≤ u := by linarith
+  have hu1 : u ≤ Real.pi / 2 := by linarith
+  have hu_ub : u ≤ 1.571 := by linarith [Real.pi_lt_d4]
+  have hsin_eq : Real.sin θ = Real.sin u := by
+    have : θ = Real.pi - u := by dsimp only [u]; ring
+    rw [this, Real.sin_pi_sub]
+  have hcos_eq : Real.cos θ = -Real.cos u := by
+    have : θ = Real.pi - u := by dsimp only [u]; ring
+    rw [this, Real.cos_pi_sub]
+  have ha_nn : 0 ≤ Real.sin θ := by
+    rw [hsin_eq]; exact Real.sin_nonneg_of_nonneg_of_le_pi hu0 (by linarith [Real.pi_pos])
+  have ha_le : Real.sin θ ≤ u := by rw [hsin_eq]; exact Real.sin_le hu0
+  have ha_ge : (2 / Real.pi) * u ≤ Real.sin θ := by rw [hsin_eq]; exact Real.mul_le_sin hu0 hu1
+  have hcos_u_le : Real.cos u ≤ 1 - (3 / 10 : ℝ) * u ^ 2 := aux_84_cos_le_quad u hu0 hu1
+  have hcos_u_ge : 1 - u ^ 2 / 2 ≤ Real.cos u := by linarith [aux_84_one_sub_cos_le u]
+  have hb_eq : 2 * (1 - Real.cos θ) = 2 * (1 + Real.cos u) := by rw [hcos_eq]; ring
+  have hb_le : 2 * (1 - Real.cos θ) ≤ 4 - (3 / 5 : ℝ) * u ^ 2 := by linarith
+  have hb_ge : 4 - u ^ 2 ≤ 2 * (1 - Real.cos θ) := by linarith
+  have hb_nn : 0 ≤ 2 * (1 - Real.cos θ) := by linarith [Real.cos_le_one θ]
+  have hpi_lt : Real.pi < 3.1416 := Real.pi_lt_d4
+  have hpi_gt : 3.1415 < Real.pi := Real.pi_gt_d4
+  have hpi_pos : 0 < Real.pi := Real.pi_pos
+  have h8pi : (5546 / 1000 : ℝ) ≤ 3 + 8 / Real.pi := by
+    have : (2546 / 1000 : ℝ) ≤ 8 / Real.pi := by rw [le_div_iff₀ hpi_pos]; linarith
+    linarith
+  have hd_neg : 4 * Real.sin θ - 3 * θ ≤ 0 := by
+    have hsin1 : Real.sin θ ≤ 1 := Real.sin_le_one _
+    linarith
+  have hd_abs_le : -(4 * Real.sin θ - 3 * θ) ≤ 9425 / 1000 - (5546 / 1000) * u := by
+    have h1 : -(4 * Real.sin θ - 3 * θ) = 3 * Real.pi - 3 * u - 4 * Real.sin θ := by
+      dsimp only [u]; ring
+    have h2 : 4 * ((2 / Real.pi) * u) ≤ 4 * Real.sin θ := by linarith
+    have h3 : 3 * u + 4 * ((2 / Real.pi) * u) = (3 + 8 / Real.pi) * u := by ring
+    nlinarith
+  have htr_ub : tr ≤ u ^ 2 + 2 * (4 - (3 / 5 : ℝ) * u ^ 2) ^ 2 +
+      (9425 / 1000 - (5546 / 1000) * u) ^ 2 := by
+    have h1 : Real.sin θ ^ 2 ≤ u ^ 2 := pow_le_pow_left₀ ha_nn ha_le 2
+    have h2 : (2 * (1 - Real.cos θ)) ^ 2 ≤ (4 - (3 / 5 : ℝ) * u ^ 2) ^ 2 :=
+      pow_le_pow_left₀ hb_nn hb_le 2
+    have h3 : (4 * Real.sin θ - 3 * θ) ^ 2 ≤ (9425 / 1000 - (5546 / 1000) * u) ^ 2 := by
+      have hpos : 0 ≤ -(4 * Real.sin θ - 3 * θ) := by linarith
+      have heq : (4 * Real.sin θ - 3 * θ) ^ 2 = (-(4 * Real.sin θ - 3 * θ)) ^ 2 := by ring
+      rw [heq]
+      exact pow_le_pow_left₀ hpos hd_abs_le 2
+    dsimp only [tr]; linarith
+  have htr_quad : u ^ 2 + 2 * (4 - (3 / 5 : ℝ) * u ^ 2) ^ 2 +
+      (9425 / 1000 - (5546 / 1000) * u) ^ 2 ≤
+      u ^ 2 + (32 - (782 / 100 : ℝ) * u ^ 2) + (9425 / 1000 - (5546 / 1000) * u) ^ 2 := by
+    have hu2 : u ^ 2 ≤ 247 / 100 := le_trans (pow_le_pow_left₀ hu0 hu_ub 2) (by norm_num)
+    have hu4 : u ^ 4 ≤ (247 / 100 : ℝ) * u ^ 2 := by
+      calc u ^ 4 = u ^ 2 * u ^ 2 := by ring
+        _ ≤ (247 / 100 : ℝ) * u ^ 2 := mul_le_mul_of_nonneg_right hu2 (sq_nonneg u)
+    have hdiff : (u ^ 2 + (32 - (782 / 100 : ℝ) * u ^ 2) + (9425 / 1000 - (5546 / 1000) * u) ^ 2) -
+        (u ^ 2 + 2 * (4 - (3 / 5 : ℝ) * u ^ 2) ^ 2 + (9425 / 1000 - (5546 / 1000) * u) ^ 2) =
+        (178 / 100 : ℝ) * u ^ 2 - (18 / 25 : ℝ) * u ^ 4 := by ring
+    linarith [hdiff, hu4]
+  exact ⟨hu0, hu_ub, ha_le, hb_ge, hd_neg, hd_abs_le, htr_ub, htr_quad⟩
+
+private lemma aux_84_spec_bound_second_half (n τ : ℝ) (hn : 0 < n)
+    (hθ0 : Real.pi / 2 ≤ n * τ) (hθ1 : n * τ ≤ Real.pi) :
+    hcwSpecNorm n τ ≤ (11 - (22 / 5 : ℝ) * (Real.pi - n * τ)) / n ∧
+    hcwSpecNorm n τ ≤ (109 / 10 : ℝ) / n := by
+  obtain ⟨hu0, hu_ub, ha_le, hb_ge, hd_neg, hd_abs_le, htr_ub, htr_quad⟩ :=
+    aux_84_second_half_tr_ub n τ hθ0 hθ1
+  set θ := n * τ
+  set u := Real.pi - θ
+  set tr := Real.sin θ ^ 2 + 2 * (2 * (1 - Real.cos θ)) ^ 2 + (4 * Real.sin θ - 3 * θ) ^ 2
+  set det := Real.sin θ * (4 * Real.sin θ - 3 * θ) + (2 * (1 - Real.cos θ)) ^ 2
+  constructor
+  · have hrhs_nn : 0 ≤ 11 - (22 / 5 : ℝ) * u := by linarith only [hu_ub]
+    have hpoly := aux_84_poly_quad_le u hu0 hu_ub
+    have hsq : Real.sqrt tr ≤ 11 - (22 / 5 : ℝ) * u :=
+      (Real.sqrt_le_left hrhs_nn).mpr (le_trans htr_ub (le_trans htr_quad hpoly))
+    exact le_trans (aux_84_spec_le_frob n τ hn) (div_le_div_of_nonneg_right hsq hn.le)
+  · unfold hcwSpecNorm
+    apply div_le_div_of_nonneg_right _ hn.le
+    rw [Real.sqrt_le_left (by norm_num : (0 : ℝ) ≤ 109 / 10)]
+    set C : ℝ := (109 / 10 : ℝ) ^ 2
+    have hCpos : 0 ≤ C := by dsimp only [C]; norm_num
+    have htr_le_2C : tr ≤ 2 * C := by
+      have h1 : (11 - (22 / 5 : ℝ) * u) ^ 2 ≤ 121 := by
+        have hnn : 0 ≤ 11 - (22 / 5 : ℝ) * u := by linarith only [hu_ub]
+        have hle11 : 11 - (22 / 5 : ℝ) * u ≤ 11 := by linarith only [hu0]
+        exact le_trans (pow_le_pow_left₀ hnn hle11 2) (by norm_num)
+      have htr_le_121 : tr ≤ 121 :=
+        le_trans htr_ub (le_trans htr_quad (le_trans (aux_84_poly_quad_le u hu0 hu_ub) h1))
+      exact le_trans htr_le_121 (by dsimp only [C]; norm_num)
+    have hdet_poly : C * tr ≤ C ^ 2 + det ^ 2 := by
+      by_cases hcase : u ≤ 1 / 2
+      · obtain ⟨htr_small_ub', hcomb⟩ := aux_84_poly_comb_le u hu0 hcase
+        have htr_small_ub : tr ≤ 12084 / 100 - (1045 / 10 : ℝ) * u + (224 / 10 : ℝ) * u ^ 2 :=
+          le_trans htr_ub htr_small_ub'
+        have hb_lo_nn : 0 ≤ 4 - u ^ 2 := by
+          have hsq : u ^ 2 ≤ 1 / 4 := le_trans (pow_le_pow_left₀ hu0 hcase 2) (by norm_num)
+          linarith only [hsq]
+        have hdet_ge : 16 - (107 / 10 : ℝ) * u ≤ det := by
+          have h1 : (4 - u ^ 2) ^ 2 ≤ (2 * (1 - Real.cos θ)) ^ 2 :=
+            pow_le_pow_left₀ hb_lo_nn hb_ge 2
+          have h2 : -(u * (9425 / 1000 - (5546 / 1000) * u)) ≤
+              Real.sin θ * (4 * Real.sin θ - 3 * θ) := by
+            have hm : Real.sin θ * -(4 * Real.sin θ - 3 * θ) ≤
+                u * (9425 / 1000 - (5546 / 1000) * u) :=
+              mul_le_mul ha_le hd_abs_le (by linarith only [hd_neg]) hu0
+            linarith only [hm]
+          have h3 : 16 - (107 / 10 : ℝ) * u ≤
+              (4 - u ^ 2) ^ 2 - u * (9425 / 1000 - (5546 / 1000) * u) := by
+            have hdiff : ((4 - u ^ 2) ^ 2 - u * (9425 / 1000 - (5546 / 1000) * u)) -
+                (16 - (107 / 10 : ℝ) * u) =
+                u * (1275 / 1000 - (2454 / 1000) * u) + u ^ 4 := by ring
+            have hprod : 0 ≤ u * (1275 / 1000 - (2454 / 1000 : ℝ) * u) :=
+              mul_nonneg hu0 (by linarith only [hcase])
+            have hu4_nn : 0 ≤ u ^ 4 := by positivity
+            linarith only [hdiff, hprod, hu4_nn]
+          dsimp only [det]; linarith only [h1, h2, h3]
+        have hdet_sq : (16 - (107 / 10 : ℝ) * u) ^ 2 ≤ det ^ 2 :=
+          pow_le_pow_left₀ (by linarith only [hcase]) hdet_ge 2
+        have hCtr : C * tr ≤ C * (12084 / 100 - (1045 / 10 : ℝ) * u + (224 / 10 : ℝ) * u ^ 2) :=
+          mul_le_mul_of_nonneg_left htr_small_ub hCpos
+        change C * (12084 / 100 - (1045 / 10 : ℝ) * u + (224 / 10 : ℝ) * u ^ 2) ≤
+          C ^ 2 + (16 - (107 / 10 : ℝ) * u) ^ 2 at hcomb
+        calc C * tr ≤ C * (12084 / 100 - (1045 / 10 : ℝ) * u + (224 / 10 : ℝ) * u ^ 2) := hCtr
+          _ ≤ C ^ 2 + (16 - (107 / 10 : ℝ) * u) ^ 2 := hcomb
+          _ ≤ C ^ 2 + det ^ 2 := by gcongr
+      · push Not at hcase
+        have htr_small : tr ≤ C :=
+          le_trans htr_ub (le_trans htr_quad (aux_84_poly_tail_le u hcase.le hu_ub))
+        have hCtr : C * tr ≤ C ^ 2 := by
+          simpa [sq] using mul_le_mul_of_nonneg_left htr_small hCpos
+        exact le_trans hCtr (le_add_of_nonneg_right (sq_nonneg det))
+    exact aux_84_spec_cap_from_tr_det tr det C htr_le_2C hdet_poly
+
 private lemma aux_84_target5_part3 :
     ∀ (p : OrbitalParams) (K : KOZMatrix) (r_deb : ℝ → Vec3)
       (tr : RelTraj (5739 / 2)),
-      p.n = 109482 / 100000000 → p.δ_pert = 1005 / 100000000 →
+      p.n = 109482 / 100000000 → p.δ_pert = 115 / 10000000 →
       K.lamMax = 1 → SatisfiesPerturbedHCW p (5739 / 2) tr →
       ContinuousOn (fun t => vecNorm (tr.u t)) (Set.Icc 0 (5739 / 2)) →
       kozDist K (hcwCoastPos p.n (tr.r 0) (tr.v 0) (5739 / 2)) (r_deb (5739 / 2)) ≤ 45 →
       InKOZSafe K 1000 (tr.r (5739 / 2)) (r_deb (5739 / 2)) →
-      43 / 1000 < hcwDualDvLB p K 1000 (5739 / 2)
+      81 / 1000 < hcwDualDvLB p K 1000 (5739 / 2)
           (hcwCoastPos p.n (tr.r 0) (tr.v 0) (5739 / 2)) (r_deb (5739 / 2)) ∧
-        43 / 1000 < ∫ t in (0 : ℝ)..(5739 / 2), vecNorm (tr.u t) / tr.m t ∧
+        81 / 1000 < ∫ t in (0 : ℝ)..(5739 / 2), vecNorm (tr.u t) / tr.m t ∧
         100747 / 1000000 - (∫ t in (0 : ℝ)..(5739 / 2), vecNorm (tr.u t) / tr.m t) <
-          58 / 1000 := by
+          20 / 1000 := by
   intro p K r_deb tr hn_eq hδ_eq hKlam htr hcont hkoz hsafe
+  let T : ℝ := 5739 / 2
+  have hTpos : 0 < T := by norm_num [T]
   have hpart2 := aux_84_target5_part2 p K 1000 (5739 / 2) r_deb tr
-    (by norm_num) (by norm_num) htr hcont hsafe
+    (by norm_num) hTpos htr hcont hsafe
   have hlb_le := hpart2.1
-  have hSpos : (0 : ℝ) < 3 * (5739 / 2) + 7 / (109482 / 100000000) := by norm_num
-  have hlb43 : (43 : ℝ) / 1000 < hcwDualDvLB p K 1000 (5739 / 2)
+  have hn_pos : 0 < p.n := p.hn
+  have hnT_le_pi : p.n * T ≤ Real.pi := by
+    have hpi : 3.14159 < Real.pi := by
+      have := Real.pi_gt_d6; linarith
+    rw [hn_eq]; norm_num [T] at *; linarith
+  have hS_ub : hcwSpecSup p.n T ≤ (109 / 10 : ℝ) / p.n := by
+    apply csSup_le
+    · exact ⟨hcwSpecNorm p.n 0, ⟨0, ⟨le_rfl, hTpos.le⟩, rfl⟩⟩
+    · rintro _ ⟨s, ⟨hs0, hsT⟩, rfl⟩
+      have hθ0 : 0 ≤ p.n * s := mul_nonneg hn_pos.le hs0
+      have hθT : p.n * s ≤ Real.pi := le_trans (mul_le_mul_of_nonneg_left hsT hn_pos.le) hnT_le_pi
+      by_cases hmid : p.n * s ≤ Real.pi / 2
+      · have h1 := aux_84_spec_bound_first_half p.n s hn_pos hθ0 hmid
+        have hθ_ub : p.n * s ≤ 1.571 := by linarith [Real.pi_lt_d4]
+        have h2 : (3 / 2 : ℝ) * (p.n * s) + (4 / 5 : ℝ) * (p.n * s) ^ 2 ≤ 109 / 10 := by nlinarith
+        exact le_trans h1 (div_le_div_of_nonneg_right h2 hn_pos.le)
+      · push Not at hmid
+        exact (aux_84_spec_bound_second_half p.n s hn_pos hmid.le hθT).2
+  set T_mid : ℝ := Real.pi / (2 * p.n)
+  set T_pi : ℝ := Real.pi / p.n
+  have hT_le_Tpi : T ≤ T_pi := by
+    rw [le_div_iff₀ hn_pos]; linarith
+  have hTmid_nn : 0 ≤ T_mid := by positivity
+  have hint_le_pi : ∫ s in (0 : ℝ)..T, hcwSpecNorm p.n s ≤
+      ∫ s in (0 : ℝ)..T_pi, hcwSpecNorm p.n s := by
+    have hcont_s := aux_78_hcwSpecNorm_continuous p.n
+    have hadd := intervalIntegral.integral_add_adjacent_intervals
+      (hcont_s.intervalIntegrable (μ := MeasureTheory.volume) 0 T)
+      (hcont_s.intervalIntegrable (μ := MeasureTheory.volume) T T_pi)
+    have htail_nn : 0 ≤ ∫ s in T..T_pi, hcwSpecNorm p.n s :=
+      intervalIntegral.integral_nonneg hT_le_Tpi (fun s _ => aux_78_hcwSpecNorm_nonneg p.n s hn_pos)
+    linarith
+  have hcont_s := aux_78_hcwSpecNorm_continuous p.n
+  have hsplit : ∫ s in (0 : ℝ)..T_pi, hcwSpecNorm p.n s =
+      (∫ s in (0 : ℝ)..T_mid, hcwSpecNorm p.n s) +
+      (∫ s in T_mid..T_pi, hcwSpecNorm p.n s) :=
+    (intervalIntegral.integral_add_adjacent_intervals
+      (hcont_s.intervalIntegrable 0 T_mid) (hcont_s.intervalIntegrable T_mid T_pi)).symm
+  have hint1 : ∫ s in (0 : ℝ)..T_mid, hcwSpecNorm p.n s ≤
+      ((3 / 4 : ℝ) * (Real.pi / 2) ^ 2 + (4 / 15 : ℝ) * (Real.pi / 2) ^ 3) / p.n ^ 2 := by
+    set g1 : ℝ → ℝ := fun s => ((3 / 2 : ℝ) * (p.n * s) + (4 / 5 : ℝ) * (p.n * s) ^ 2) / p.n
+    have hg1_cont : Continuous g1 := by dsimp only [g1]; fun_prop
+    have hle : ∫ s in (0 : ℝ)..T_mid, hcwSpecNorm p.n s ≤ ∫ s in (0 : ℝ)..T_mid, g1 s := by
+      apply intervalIntegral.integral_mono_on hTmid_nn
+        (hcont_s.intervalIntegrable 0 T_mid) (hg1_cont.intervalIntegrable _ _)
+      intro s hs
+      have hθ0 : 0 ≤ p.n * s := mul_nonneg hn_pos.le hs.1
+      have hθ1 : p.n * s ≤ Real.pi / 2 := by
+        have := mul_le_mul_of_nonneg_left hs.2 hn_pos.le
+        have heq : p.n * T_mid = Real.pi / 2 := by dsimp only [T_mid]; field_simp [hn_pos.ne']
+        linarith
+      exact aux_84_spec_bound_first_half p.n s hn_pos hθ0 hθ1
+    set G1 : ℝ → ℝ := fun s => ((3 / 4 : ℝ) * (p.n * s) ^ 2 + (4 / 15 : ℝ) * (p.n * s) ^ 3) / p.n ^ 2
+    have hFTC : ∫ s in (0 : ℝ)..T_mid, g1 s = G1 T_mid - G1 0 := by
+      apply intervalIntegral.integral_eq_sub_of_hasDerivAt
+      · intro s _
+        have hlin : HasDerivAt (fun x : ℝ => p.n * x) p.n s := by
+          simpa using (hasDerivAt_id s).const_mul p.n
+        have hd1 : HasDerivAt (fun x : ℝ => (p.n * x) ^ 2) (2 * (p.n * s) * p.n) s := by
+          refine ((hasDerivAt_pow 2 (p.n * s)).comp s hlin).congr_deriv ?_
+          norm_num
+        have hd2 : HasDerivAt (fun x : ℝ => (p.n * x) ^ 3) (3 * (p.n * s) ^ 2 * p.n) s := by
+          refine ((hasDerivAt_pow 3 (p.n * s)).comp s hlin).congr_deriv ?_
+          norm_num
+        have hsum := ((hd1.const_mul (3 / 4 : ℝ)).add (hd2.const_mul (4 / 15 : ℝ))).div_const (p.n ^ 2)
+        refine hsum.congr_deriv ?_
+        dsimp only [g1]; field_simp [hn_pos.ne']; ring
+      · exact hg1_cont.intervalIntegrable _ _
+    have hG1_eq : G1 T_mid - G1 0 =
+        ((3 / 4 : ℝ) * (Real.pi / 2) ^ 2 + (4 / 15 : ℝ) * (Real.pi / 2) ^ 3) / p.n ^ 2 := by
+      dsimp only [G1, T_mid]
+      have : p.n * (Real.pi / (2 * p.n)) = Real.pi / 2 := by field_simp [hn_pos.ne']
+      rw [this]; ring
+    linarith
+  have hint2 : ∫ s in T_mid..T_pi, hcwSpecNorm p.n s ≤
+      (11 * (Real.pi / 2) - (11 / 5 : ℝ) * (Real.pi / 2) ^ 2) / p.n ^ 2 := by
+    have hmid_le_pi : T_mid ≤ T_pi := by
+      dsimp only [T_mid, T_pi]
+      rw [div_le_div_iff₀ (by positivity) hn_pos]; nlinarith [Real.pi_pos]
+    set g2 : ℝ → ℝ := fun s => (11 - (22 / 5 : ℝ) * (Real.pi - p.n * s)) / p.n
+    have hg2_cont : Continuous g2 := by dsimp only [g2]; fun_prop
+    have hle : ∫ s in T_mid..T_pi, hcwSpecNorm p.n s ≤ ∫ s in T_mid..T_pi, g2 s := by
+      apply intervalIntegral.integral_mono_on hmid_le_pi
+        (hcont_s.intervalIntegrable T_mid T_pi) (hg2_cont.intervalIntegrable _ _)
+      intro s hs
+      have hθ0 : Real.pi / 2 ≤ p.n * s := by
+        have := mul_le_mul_of_nonneg_left hs.1 hn_pos.le
+        have heq : p.n * T_mid = Real.pi / 2 := by dsimp only [T_mid]; field_simp [hn_pos.ne']
+        linarith
+      have hθ1 : p.n * s ≤ Real.pi := by
+        have := mul_le_mul_of_nonneg_left hs.2 hn_pos.le
+        have heq : p.n * T_pi = Real.pi := by dsimp only [T_pi]; field_simp [hn_pos.ne']
+        linarith
+      exact (aux_84_spec_bound_second_half p.n s hn_pos hθ0 hθ1).1
+    set G2 : ℝ → ℝ := fun s =>
+      (-11 * (Real.pi - p.n * s) + (11 / 5 : ℝ) * (Real.pi - p.n * s) ^ 2) / p.n ^ 2
+    have hFTC : ∫ s in T_mid..T_pi, g2 s = G2 T_pi - G2 T_mid := by
+      apply intervalIntegral.integral_eq_sub_of_hasDerivAt
+      · intro s _
+        have hu : HasDerivAt (fun x : ℝ => Real.pi - p.n * x) (-p.n) s := by
+          simpa using ((hasDerivAt_id s).const_mul p.n).const_sub Real.pi
+        have hd1 := hu.const_mul (-11 : ℝ)
+        have hd2 : HasDerivAt (fun x : ℝ => (11 / 5 : ℝ) * (Real.pi - p.n * x) ^ 2)
+            ((11 / 5 : ℝ) * (2 * (Real.pi - p.n * s) * (-p.n))) s := by
+          simpa using ((hasDerivAt_pow 2 (Real.pi - p.n * s)).comp s hu).const_mul (11 / 5 : ℝ)
+        have hsum := (hd1.add hd2).div_const (p.n ^ 2)
+        refine hsum.congr_deriv ?_
+        dsimp only [g2]; field_simp [hn_pos.ne']; ring
+      · exact hg2_cont.intervalIntegrable _ _
+    have hG2_eq : G2 T_pi - G2 T_mid =
+        (11 * (Real.pi / 2) - (11 / 5 : ℝ) * (Real.pi / 2) ^ 2) / p.n ^ 2 := by
+      dsimp only [G2, T_mid, T_pi]
+      have h1 : p.n * (Real.pi / p.n) = Real.pi := by field_simp [hn_pos.ne']
+      have h2 : p.n * (Real.pi / (2 * p.n)) = Real.pi / 2 := by field_simp [hn_pos.ne']
+      rw [h1, h2]; ring
+    linarith
+  have hpi_ub : Real.pi < 3.1416 := Real.pi_lt_d4
+  have hpi_lb : 3.1415 < Real.pi := Real.pi_gt_d4
+  have hnum_int : (3 / 4 : ℝ) * (Real.pi / 2) ^ 2 + (4 / 15 : ℝ) * (Real.pi / 2) ^ 3 +
+      (11 * (Real.pi / 2) - (11 / 5 : ℝ) * (Real.pi / 2) ^ 2) ≤ 1474 / 100 := by
+    nlinarith [sq_nonneg (Real.pi / 2)]
+  have hint_ub : ∫ s in (0 : ℝ)..T, hcwSpecNorm p.n s ≤ (1474 / 100 : ℝ) / p.n ^ 2 := by
+    have hsum_le : ∫ s in (0 : ℝ)..T_pi, hcwSpecNorm p.n s ≤
+        ((3 / 4 : ℝ) * (Real.pi / 2) ^ 2 + (4 / 15 : ℝ) * (Real.pi / 2) ^ 3 +
+          (11 * (Real.pi / 2) - (11 / 5 : ℝ) * (Real.pi / 2) ^ 2)) / p.n ^ 2 := by
+      rw [hsplit]
+      have hadd := add_le_add hint1 hint2
+      have heq : ((3 / 4 : ℝ) * (Real.pi / 2) ^ 2 + (4 / 15 : ℝ) * (Real.pi / 2) ^ 3) / p.n ^ 2 +
+          (11 * (Real.pi / 2) - (11 / 5 : ℝ) * (Real.pi / 2) ^ 2) / p.n ^ 2 =
+          ((3 / 4 : ℝ) * (Real.pi / 2) ^ 2 + (4 / 15 : ℝ) * (Real.pi / 2) ^ 3 +
+            (11 * (Real.pi / 2) - (11 / 5 : ℝ) * (Real.pi / 2) ^ 2)) / p.n ^ 2 := by ring
+      linarith
+    exact le_trans hint_le_pi (le_trans hsum_le (div_le_div_of_nonneg_right hnum_int (sq_nonneg _)))
+  have hdrift_ub : hcwPertDriftIntegral p.n p.δ_pert T ≤
+      (115 / 10000000 : ℝ) * ((1474 / 100 : ℝ) / (109482 / 100000000 : ℝ) ^ 2) := by
+    simp only [hcwPertDriftIntegral]
+    rw [hδ_eq]
+    have h1 := mul_le_mul_of_nonneg_left hint_ub (by norm_num : (0 : ℝ) ≤ 115 / 10000000)
+    have h2 : (1474 / 100 : ℝ) / p.n ^ 2 = (1474 / 100 : ℝ) / (109482 / 100000000 : ℝ) ^ 2 := by
+      rw [hn_eq]
+    rw [h2] at h1
+    exact h1
+  have hSpos : 0 < hcwSpecSup p.n T := aux_82_sens_pos p T hTpos
+  have hlb81 : (81 : ℝ) / 1000 < hcwDualDvLB p K 1000 (5739 / 2)
       (hcwCoastPos p.n (tr.r 0) (tr.v 0) (5739 / 2)) (r_deb (5739 / 2)) := by
     have hlb_eq : hcwDualDvLB p K 1000 (5739 / 2)
         (hcwCoastPos p.n (tr.r 0) (tr.v 0) (5739 / 2)) (r_deb (5739 / 2)) =
-        ((1000 - kozDist K (hcwCoastPos p.n (tr.r 0) (tr.v 0) (5739 / 2))
-          (r_deb (5739 / 2))) / Real.sqrt K.lamMax -
-          hcwPertDriftIntegral p.n p.δ_pert (5739 / 2)) /
-          hcwSensBound p.n (5739 / 2) := rfl
-    have hdrift_eq : hcwPertDriftIntegral p.n p.δ_pert (5739 / 2) =
-        (1005 / 100000000) * (3 / 2 * (5739 / 2) ^ 2 +
-          7 * (5739 / 2) / (109482 / 100000000)) := by
-      simp [hcwPertDriftIntegral, hn_eq, hδ_eq]
-    have hsens_eq : hcwSensBound p.n (5739 / 2) =
-        3 * (5739 / 2) + 7 / (109482 / 100000000) := by
-      simp [hcwSensBound, hn_eq]
-    rw [hlb_eq, hKlam, Real.sqrt_one, hdrift_eq, hsens_eq, lt_div_iff₀ hSpos]
+        ((1000 - kozDist K (hcwCoastPos p.n (tr.r 0) (tr.v 0) (5739 / 2)) (r_deb (5739 / 2))) /
+          Real.sqrt K.lamMax - hcwPertDriftIntegral p.n p.δ_pert T) / hcwSpecSup p.n T := rfl
+    rw [hlb_eq, hKlam, Real.sqrt_one, lt_div_iff₀ hSpos]
     simp only [div_one]
-    have hnum : (43 : ℝ) / 1000 * (3 * (5739 / 2) + 7 / (109482 / 100000000)) <
-        (1000 - 45) - (1005 / 100000000) * (3 / 2 * (5739 / 2) ^ 2 +
-          7 * (5739 / 2) / (109482 / 100000000)) := by norm_num
-    have hkoz' : (1000 : ℝ) - 45 ≤ 1000 -
-        kozDist K (hcwCoastPos p.n (tr.r 0) (tr.v 0) (5739 / 2)) (r_deb (5739 / 2)) := by
-      linarith [hkoz]
-    linarith [hnum, hkoz']
-  refine ⟨hlb43, by linarith [hlb_le, hlb43], ?_⟩
-  linarith [hlb_le, hlb43]
+    have hS_ub' : hcwSpecSup p.n T ≤ (109 / 10 : ℝ) / (109482 / 100000000 : ℝ) := by
+      rw [← hn_eq]; exact hS_ub
+    have hnum : (81 : ℝ) / 1000 * ((109 / 10 : ℝ) / (109482 / 100000000 : ℝ)) <
+        (1000 - 45) - (115 / 10000000 : ℝ) * ((1474 / 100 : ℝ) / (109482 / 100000000 : ℝ) ^ 2) := by
+      norm_num
+    nlinarith [hS_ub', hdrift_ub, hkoz]
+  refine ⟨hlb81, by linarith [hlb_le, hlb81], ?_⟩
+  linarith [hlb_le, hlb81]
 
 private lemma aux_84_target6_part7b :
     ∀ (R_KOZ c₁ α δ_gap Δ_tr : ℝ) (r_seq : ℕ → Vec3),
@@ -2969,11 +3447,13 @@ theorem target_2 : -- Part 1: Perturbed HCW coasting deviation Grönwall tube un
       ∀ t ∈ Set.Icc t_f T,
         vecNorm (vecSub (coast.r t) (hcwCoastPos p.n (tr.r t_f) (tr.v t_f) (t - t_f))) ≤
           hcwPertTube p.n p.δ_pert (t - t_f)) ∧
-    -- Part 2: Provable Passive Drift-Safety Invariance Theorem (any thruster failure t_f ∈ [0, T])
-    (∀ (p : OrbitalParams) (K : KOZMatrix) (R_KOZ T : ℝ) (r_deb : ℝ → Vec3) (tr : RelTraj T),
+    -- Part 2: Post-Commit Passive Drift-Safety Invariance Theorem (any thruster failure t_f ∈ [t_commit, T])
+    (∀ (p : OrbitalParams) (K : KOZMatrix) (R_KOZ t_commit T : ℝ) (r_deb : ℝ → Vec3) (tr : RelTraj T),
       0 ≤ R_KOZ →
-      (∀ t_f ∈ Set.Icc (0 : ℝ) T, SatisfiesDriftBarrier p K R_KOZ T r_deb t_f (tr.r t_f) (tr.v t_f)) →
-      ∀ t_f ∈ Set.Icc (0 : ℝ) T, ∀ coast : RelTraj T,
+      0 < t_commit →
+      t_commit ≤ T →
+      (∀ t_f ∈ Set.Icc t_commit T, SatisfiesDriftBarrier p K R_KOZ T r_deb t_f (tr.r t_f) (tr.v t_f)) →
+      ∀ t_f ∈ Set.Icc t_commit T, ∀ coast : RelTraj T,
         IsCoastingFrom p T t_f tr coast →
         ∀ t ∈ Set.Icc t_f T, InKOZSafe K R_KOZ (coast.r t) (r_deb t)) ∧
     -- Part 3: Scalar Control Barrier Function (CBF) differential forward-invariance on the KOZ
@@ -2985,7 +3465,7 @@ theorem target_2 : -- Part 1: Perturbed HCW coasting deviation Grönwall tube un
           HasDerivAt (fun s => kozQuad K.P (vecSub (r s) (r_deb s)) - R_KOZ ^ 2) dh t ∧
           0 ≤ dh + α * (kozQuad K.P (vecSub (r t) (r_deb t)) - R_KOZ ^ 2)) →
       ∀ t ∈ Set.Icc t_f T, InKOZSafe K R_KOZ (r t) (r_deb t)) ∧
-    -- Part 4: Strict Sharpness / Naive Single-Point Clearance Failure Witness
+    -- Part 4: Necessity Counterexample / Naive Single-Point Clearance Failure Witness
     (∃ (p : OrbitalParams) (K : KOZMatrix) (R_KOZ T : ℝ) (r_deb : ℝ → Vec3)
         (tr coast : RelTraj T) (t_f t_hit : ℝ),
       0 < R_KOZ ∧ 0 < T ∧
@@ -3040,11 +3520,13 @@ theorem target_4 :
       let Δv : ℝ := ∫ t in (0 : ℝ)..T, vecNorm (tr.u t) / tr.m t
       tr.m T = tr.m 0 * Real.exp (- Δv / p.v_e) ∧
       tr.m 0 - tr.m T ≤ p.T_max * T / p.v_e) ∧
-    -- 2. Passive Drift-Safety Invariance under arbitrary thruster failure t_f ∈ [0, T]
-    (∀ (p : OrbitalParams) (K : KOZMatrix) (R_KOZ T : ℝ) (r_deb : ℝ → Vec3) (tr : RelTraj T),
+    -- 2. Post-Commit Passive Drift-Safety Invariance under thruster failure t_f ∈ [t_commit, T]
+    (∀ (p : OrbitalParams) (K : KOZMatrix) (R_KOZ t_commit T : ℝ) (r_deb : ℝ → Vec3) (tr : RelTraj T),
       0 ≤ R_KOZ →
-      (∀ t_f ∈ Set.Icc (0 : ℝ) T, SatisfiesDriftBarrier p K R_KOZ T r_deb t_f (tr.r t_f) (tr.v t_f)) →
-      ∀ t_f ∈ Set.Icc (0 : ℝ) T, ∀ coast : RelTraj T,
+      0 < t_commit →
+      t_commit ≤ T →
+      (∀ t_f ∈ Set.Icc t_commit T, SatisfiesDriftBarrier p K R_KOZ T r_deb t_f (tr.r t_f) (tr.v t_f)) →
+      ∀ t_f ∈ Set.Icc t_commit T, ∀ coast : RelTraj T,
         IsCoastingFrom p T t_f tr coast →
         ∀ t ∈ Set.Icc t_f T, InKOZSafe K R_KOZ (coast.r t) (r_deb t)) ∧
     -- 3. Pointwise Lossless Convexification Zero-Gap on the relaxed second-order thrust cone
@@ -3053,7 +3535,7 @@ theorem target_4 :
       p_v ≠ vecZero →
       IsRelaxedHamiltonianMax p_v p_m m v_e T_min T_max u_star Γ_star →
       vecNorm u_star = Γ_star ∧ T_min ≤ vecNorm u_star ∧ vecNorm u_star ≤ T_max) ∧
-    -- 4. Dual HJB Global Propellant Optimality Gap Certificate for any Feasible CAM Trajectory
+    -- 4. Dual HJB Propellant Lower-Bound Gap Comparison (unconstrained comparison trajectory tr_num)
     (∀ (p : OrbitalParams) (K : KOZMatrix) (R_KOZ T : ℝ) (r_deb : ℝ → Vec3)
         (r₀ v₀ : Vec3) (m₀ : ℝ) (r_T v_T : Vec3) (V : ℝ → Vec3 → Vec3 → ℝ → ℝ)
         (V_max_T : ℝ) (tr_num : RelTraj T),
@@ -3078,11 +3560,11 @@ theorem target_4 :
 theorem target_5 :
     (∀ (p : OrbitalParams) (K : KOZMatrix) (R_KOZ T : ℝ) (r_deb : ℝ → Vec3)
       (lam : Vec3) (a_ref : ℝ),
-      0 ≤ T → vecNorm lam ≤ 1 →
+      0 < T → vecNorm lam ≤ 1 →
       IsDualHJBCertificate p K R_KOZ T r_deb (explicitDualHJB p T lam a_ref)) ∧
     (∀ (p : OrbitalParams) (K : KOZMatrix) (R_KOZ T : ℝ) (r_deb : ℝ → Vec3)
       (tr : RelTraj T),
-      0 ≤ R_KOZ → 0 ≤ T → SatisfiesPerturbedHCW p T tr →
+      0 ≤ R_KOZ → 0 < T → SatisfiesPerturbedHCW p T tr →
       ContinuousOn (fun t => vecNorm (tr.u t)) (Set.Icc 0 T) →
       InKOZSafe K R_KOZ (tr.r T) (r_deb T) →
       hcwDualDvLB p K R_KOZ T (hcwCoastPos p.n (tr.r 0) (tr.v 0) T) (r_deb T) ≤
@@ -3092,16 +3574,16 @@ theorem target_5 :
         tr.m 0 - tr.m T) ∧
     (∀ (p : OrbitalParams) (K : KOZMatrix) (r_deb : ℝ → Vec3)
       (tr : RelTraj (5739 / 2)),
-      p.n = 109482 / 100000000 → p.δ_pert = 1005 / 100000000 →
+      p.n = 109482 / 100000000 → p.δ_pert = 115 / 10000000 →
       K.lamMax = 1 → SatisfiesPerturbedHCW p (5739 / 2) tr →
       ContinuousOn (fun t => vecNorm (tr.u t)) (Set.Icc 0 (5739 / 2)) →
       kozDist K (hcwCoastPos p.n (tr.r 0) (tr.v 0) (5739 / 2)) (r_deb (5739 / 2)) ≤ 45 →
       InKOZSafe K 1000 (tr.r (5739 / 2)) (r_deb (5739 / 2)) →
-      43 / 1000 < hcwDualDvLB p K 1000 (5739 / 2)
+      81 / 1000 < hcwDualDvLB p K 1000 (5739 / 2)
           (hcwCoastPos p.n (tr.r 0) (tr.v 0) (5739 / 2)) (r_deb (5739 / 2)) ∧
-        43 / 1000 < ∫ t in (0 : ℝ)..(5739 / 2), vecNorm (tr.u t) / tr.m t ∧
+        81 / 1000 < ∫ t in (0 : ℝ)..(5739 / 2), vecNorm (tr.u t) / tr.m t ∧
         100747 / 1000000 - (∫ t in (0 : ℝ)..(5739 / 2), vecNorm (tr.u t) / tr.m t) <
-          58 / 1000) :=
+          20 / 1000) :=
   ⟨aux_84_target5_part1, aux_84_target5_part2, aux_84_target5_part3⟩
 
 theorem target_6 :
@@ -3173,33 +3655,35 @@ theorem target_6 :
     exact ⟨h1, h2, h3, h4⟩
 
 theorem target_7 :
-    (∀ (p : OrbitalParams) (K : KOZMatrix) (R_KOZ T : ℝ) (r_deb : ℝ → Vec3) (tr : RelTraj T),
+    (∀ (p : OrbitalParams) (K : KOZMatrix) (R_KOZ t_commit T : ℝ) (r_deb : ℝ → Vec3) (tr : RelTraj T),
       0 ≤ R_KOZ →
-      (∀ t_f ∈ Set.Icc 0 T, SatisfiesDriftBarrier p K R_KOZ T r_deb t_f (tr.r t_f) (tr.v t_f)) →
-      ∀ t_f ∈ Set.Icc 0 T, ∀ (coast : RelTraj T),
+      0 < t_commit →
+      t_commit ≤ T →
+      (∀ t_f ∈ Set.Icc t_commit T, SatisfiesDriftBarrier p K R_KOZ T r_deb t_f (tr.r t_f) (tr.v t_f)) →
+      ∀ t_f ∈ Set.Icc t_commit T, ∀ (coast : RelTraj T),
         IsCoastingFrom p T t_f tr coast → ∀ t ∈ Set.Icc t_f T, InKOZSafe K R_KOZ (coast.r t) (r_deb t)) ∧
     (∀ (p_v : Vec3) (p_m m v_e T_min T_max : ℝ) (u_star : Vec3) (Γ_star : ℝ),
       0 < m → 0 < v_e → 0 < T_min → T_min ≤ T_max → p_v ≠ vecZero →
       IsRelaxedHamiltonianMax p_v p_m m v_e T_min T_max u_star Γ_star →
       vecNorm u_star = Γ_star ∧ T_min ≤ vecNorm u_star ∧ vecNorm u_star ≤ T_max) ∧
     (∀ (p : OrbitalParams) (K : KOZMatrix) (R_KOZ T : ℝ) (r_deb : ℝ → Vec3) (lam : Vec3) (a_ref : ℝ),
-      0 ≤ T → vecNorm lam ≤ 1 →
+      0 < T → vecNorm lam ≤ 1 →
       IsDualHJBCertificate p K R_KOZ T r_deb (explicitDualHJB p T lam a_ref)) ∧
     (∀ (p : OrbitalParams) (K : KOZMatrix) (R_KOZ T : ℝ) (r_deb : ℝ → Vec3) (tr : RelTraj T),
-      0 ≤ R_KOZ → 0 ≤ T → SatisfiesPerturbedHCW p T tr →
+      0 ≤ R_KOZ → 0 < T → SatisfiesPerturbedHCW p T tr →
       ContinuousOn (fun t => vecNorm (tr.u t)) (Set.Icc 0 T) →
       InKOZSafe K R_KOZ (tr.r T) (r_deb T) →
       let r_coast_T := hcwCoastPos p.n (tr.r 0) (tr.v 0) T;
       let Δv := ∫ t in (0 : ℝ)..T, vecNorm (tr.u t) / tr.m t;
       hcwDualDvLB p K R_KOZ T r_coast_T (r_deb T) ≤ Δv) ∧
     (∀ (p : OrbitalParams) (K : KOZMatrix) (r_deb : ℝ → Vec3) (tr : RelTraj (5739 / 2)),
-      p.n = 109482 / 100000000 → p.δ_pert = 1005 / 100000000 →
+      p.n = 109482 / 100000000 → p.δ_pert = 115 / 10000000 →
       K.lamMax = 1 → SatisfiesPerturbedHCW p (5739 / 2) tr →
       ContinuousOn (fun t => vecNorm (tr.u t)) (Set.Icc 0 (5739 / 2)) →
       kozDist K (hcwCoastPos p.n (tr.r 0) (tr.v 0) (5739 / 2)) (r_deb (5739 / 2)) ≤ 45 →
       InKOZSafe K 1000 (tr.r (5739 / 2)) (r_deb (5739 / 2)) →
       let Δv := ∫ t in (0 : ℝ)..(5739 / 2), vecNorm (tr.u t) / tr.m t;
-      43 / 1000 < Δv ∧ 100747 / 1000000 - Δv < 58 / 1000) ∧
+      81 / 1000 < Δv ∧ 100747 / 1000000 - Δv < 20 / 1000) ∧
     (∀ (K : KOZMatrix) (R_KOZ : ℝ) (r_deb : Vec3) (r_seq : ℕ → Vec3),
       0 ≤ R_KOZ → InKOZSafe K R_KOZ (r_seq 0) r_deb →
       (∀ k : ℕ, InLinearizedKOZ K R_KOZ (r_seq k) r_deb (r_seq (k + 1))) →
