@@ -1,6 +1,6 @@
-# Perturbed LEO Drift-Safe CAM & Global-Optimality Certification in Lean 4
+# Perturbed LEO Collision Avoidance in Lean 4: Drift-Safety Barriers and a Global Δv Lower Bound
 
-A standalone **Lean 4 + Mathlib** formalization and **Palomar Registry** package serving as a machine-verified flight-safety and global-optimality certification companion for high-fidelity numerical orbital propagators (demonstrated here with TU Delft's `tudatpy 1.1.0`, ESA's `pygmo 2.19.7`, and `SciPy` SLSQP boundary polish).
+A standalone **Lean 4 + Mathlib** formalization and **Palomar Registry** package serving as a machine-verified companion for numerical orbital propagators (demonstrated here with TU Delft's `tudatpy 1.1.0`, ESA's `pygmo 2.19.7`, and `SciPy` SLSQP boundary polish).
 
 - **Author:** Edwin Jongsma
 - **Target Categories:** `math.OC` (primary), `eess.SY`, `cs.LO`
