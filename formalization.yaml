@@ -2,77 +2,50 @@
 version: "v0.4"
 
 project:
-  name: "A Machine-Verified Lean 4 Flight-Safety and Certified Fuel Lower-Bound Companion for tudatpy: Post-Commit Drift-Safety, Exact Spectral-Norm Dual HJB Bounds, and Anisotropic Sublevel-Barrier Trapping in Perturbed LEO Collision Avoidance"
+  name: "Machine-Verified Post-Commit Drift-Safety and Exact 3D / B-Plane Spectral-Norm Fuel Lower Bounds for Short-Lead LEO Collision Avoidance"
   description: >-
-    A Lean 4 and Mathlib formalization of five substantive theorems and two summary corollaries
-    (seven Lean declarations: Bounty.target_1 through Bounty.target_7) serving as a flight-safety
-    and certified fuel lower-bound companion for high-fidelity numerical orbital propagation
-    (coupled here to TU Delft's tudatpy 1.1.0, ESA's pygmo 2.19.7, and SciPy SLSQP boundary polish).
-    Modeling scope: relative orbital dynamics inside Lean 4 are modeled by linearized
-    Hill-Clohessy-Wiltshire (HCW) equations augmented with an explicit bounded L-infinity perturbation
-    term delta_pert >= 0 enclosing differential J2 (at r_max = 1100 m), radial two-body remainder,
-    solar radiation pressure (SRP), and 550 km atmospheric drag accelerations relative to the
-    unmaneuvered reference orbit, together with variable-mass Tsiolkovsky propulsion (n > 0,
-    v_e > 0, T_max > 0) and non-convex Keep-Out Ellipsoid (KOZ) constraints (symmetric
-    positive-definite P with spectral bounds 0 < lamMin <= lamMax). Full nonlinear spherical-harmonic
-    numerical integration and 3D covariance / collision-probability (P_c) propagation are performed
-    externally or left for future work rather than inside Lean 4.
-    The seven formalized declarations cover:
-    (1) Bounty.target_1 (Theorem 2.1): exact analytical unperturbed HCW coasting solution (n > 0)
-    conserving Jacobi energy and secular drift rate, exact Tsiolkovsky mass depletion and
-    impulse-mass ceiling (T >= 0, SatisfiesPerturbedHCW, ContinuousOn thrust norm on [0, T]), and
-    strict non-convexity of any KOZ safe set (R_KOZ > 0);
-    (2) Bounty.target_2 (Theorem 3.1): closed-form Gronwall position-deviation tube for zero-thrust
-    post-failure coasting (0 <= t_f <= T, IsCoastingFrom), post-commit passive drift-safety
-    invariance under arbitrary post-commit thruster failure t_f in [t_commit, T] (R_KOZ >= 0,
-    0 < t_commit <= T, SatisfiesDriftBarrier at all t_f in [t_commit, T]), scalar differential
-    Control Barrier Function (CBF) forward invariance (t_f <= T, any alpha in R, initial InKOZSafe,
-    dh + alpha * h >= 0; first-order scalar comparison lemma noting position KOZ has relative
-    degree 2 wrt thrust), and a necessity / counterexample witness (R_KOZ > 0, T > 0) showing
-    nominal KOZ clearance fails under thruster failure;
-    (3) Bounty.target_3 (Theorem 4.1): pointwise second-order cone lossless convexification zero-gap
-    and bang-bang (max-min) switching conditioned on exogenous p_v != 0 (m > 0, v_e > 0,
-    0 < T_min <= T_max, IsRelaxedHamiltonianMax), abstract dual HJB certified propellant lower bound
-    (T >= 0, IsDualHJBCertificate, terminal bound V <= V_max_T for 0 < m_T <= m_0, IsFeasibleCAMTraj),
-    and an equal-radius opposite-side asymmetric cost witness (R_KOZ > 0, alpha > 1, c_1 < 0,
-    ContinuousOn KOZ-safe paths sharing endpoints, equal Euclidean radius and opposite along-track
-    signs at t = 1/2, unsafe midpoint, 0 < camAnisoCost(r_left(1/2)) < camAnisoCost(r_right(1/2)));
-    (4) Bounty.target_4 (Corollary 4.1): summary conjunction combining Tsiolkovsky balance,
-    post-commit passive drift-safety (0 < t_commit <= T), pointwise lossless convexification
-    zero-gap, and dual HJB lower-bound gap comparison;
-    (5) Bounty.target_5 (Theorem 5.1): directional family of explicit C^1 (C^{1,1}, and C^infinity
-    away from t = T) dual HJB subsolutions explicitDualHJB built from the exact HCW spectral norm
-    hcwSpecNorm, its running supremum hcwSpecSup, and exact drift integral hcwPertDriftIntegral
-    (T > 0, ||lam|| <= 1), trajectory-adaptive certified fuel lower bounds hcwDualDvLB <= Delta-v
-    and Tsiolkovsky propellant lower bound across all differentiable trajectories with continuous
-    thrust norm within the delta_pert envelope routed through explicitDualHJB and target_3(2)
-    (R_KOZ >= 0, T > 0, SatisfiesPerturbedHCW, ContinuousOn thrust norm, terminal InKOZSafe), and
-    numerical instantiation to the 550 km Starlink-altitude LEO benchmark under the r_max = 1100 m
-    3D J2 Jacobian + radial two-body + SRP + quiet-solar (F10.7 = 70) 550 km drag envelope
-    (n = 0.00109482 rad/s, T = 2869.5 s, delta_pert = 1.15e-5 m/s^2, lamMax = 1,
-    SatisfiesPerturbedHCW, ContinuousOn thrust norm, unmaneuvered miss <= 45 m, terminal InKOZSafe
-    at R_KOZ = 1000 m) certifying hcwDualDvLB > 0.081 m/s (exact ~0.0844 m/s), Delta-v > 0.081 m/s,
-    and lower-bound gap 0.100747 - Delta-v < 0.020 m/s relative to the external numerical
-    pygmo+SLSQP retrograde reference constant (strictly a certified fuel lower bound within the
-    delta_pert envelope, not a global optimality proof);
-    (6) Bounty.target_6 (Theorem 6.1): SCvx linearized-KOZ outer-convexification safety monotonicity
-    (R_KOZ >= 0, InKOZSafe r_ref), half-space convexity (theta in [0, 1]), zero artificial
-    infeasibility (R_KOZ >= 0, InKOZSafe r_ref), perturbation-robust trust-region strict
-    feasibility (R_KOZ >= 0, eps >= 0, R_KOZ + eps <= kozDist, ball radius eps / sqrt(lamMax)),
-    inductive multi-step SCvx safety invariance (R_KOZ >= 0, initial InKOZSafe), half-space
-    obstruction (R_KOZ > 0, InKOZSafe r_ref), and an independent static 3D spherical-KOZ anisotropic
-    cost-sublevel barrier trapping proxy with closed-form global minimizer (R_KOZ > 0, -R_KOZ < c_1 < 0,
-    alpha > 1 + 2(-c_1)/R_KOZ, delta_gap > 0 satisfying basin non-vacuity inequality
-    2(-c_1)*delta_gap + (alpha-1)*delta_gap^2 < (alpha-1)*R_KOZ^2 - 2(-c_1)*R_KOZ,
-    Delta_tr < 2 * delta_gap, r_seq 0 1 > delta_gap, spherical KOZ feasibility ||r_seq k||^2 >= R_KOZ^2
-    for all k, strict barrier-sublevel cap camAnisoCost(r_seq 0) < (-delta_gap - c_1)^2 +
-    alpha*(R_KOZ^2 - delta_gap^2), monotone descent, and step bound ||r_seq(k+1) - r_seq(k)|| <= Delta_tr,
-    forcing r_seq k 1 > delta_gap and permanent suboptimality >= 4 * R_KOZ * (-c_1) relative to
-    global minimizer r_star = [0, -R_KOZ, 0]);
-    (7) Bounty.target_7 (Corollary 7.1): 7-way summary conjunction combining post-commit passive
-    drift-safety, pointwise lossless convexification, exact spectral-norm C^1 dual HJB family,
-    certified Delta-v lower bound, 550 km LEO certificate, multi-step SCvx safety, and static 3D
-    anisotropic sublevel-barrier trapping.
+    A focused Lean 4 and Mathlib formalization of four core theorems (Bounty.target_1 through
+    Bounty.target_4) serving as a machine-verified flight-safety and certified fuel lower-bound
+    companion for short-lead LEO collision avoidance (coupled externally to TU Delft's tudatpy 1.1.0
+    with Earth J2, Sun SRP, and active ExponentialAtmosphere aerodynamic drag, plus ESA's pygmo 2.19.7
+    and SciPy SLSQP).
+    Strict conditional scope: inside Lean 4, relative orbital motion follows linearized
+    Hill-Clohessy-Wiltshire (HCW) dynamics with an explicit bounded L-infinity perturbation term
+    ||d_pert(t)|| <= delta_pert (SatisfiesPerturbedHCW), variable-mass Tsiolkovsky propulsion
+    (n > 0, v_e > 0, T_max > 0, delta_pert >= 0), and Keep-Out Ellipsoid (KOZ) constraints
+    (symmetric positive-definite P with 0 < lamMin <= lamMax). Lean 4 proves conditional theorems
+    assuming SatisfiesPerturbedHCW; Lean does NOT prove that external numerical tudatpy trajectories
+    satisfy delta_pert. Perturbation budgets (including both differential J2 gravity gradient and J2
+    reference-orbit radius/mean-motion frame effects, Coriolis mismatch, radial two-body remainder,
+    SRP, and 550 km drag) and nonlinear trajectory residuals are evaluated externally in Python.
+    The four formalized theorems cover:
+    (1) Bounty.target_1 (Theorem 2.1): unperturbed HCW coasting ODE solution conserving Jacobi energy
+    and secular drift rate (n > 0), and exact variable-mass Tsiolkovsky propellant depletion,
+    monotonicity, and thrust-impulse ceiling (T >= 0, SatisfiesPerturbedHCW, ContinuousOn thrust norm);
+    (2) Bounty.target_2 (Theorem 3.1): exact spectral-norm perturbed coasting deviation tube
+    I_pert(n, delta_pert, t - t_f) = delta_pert * integral_0^(t-t_f) ||Phi_rv(s)||_2 ds (0 <= t_f <= T,
+    IsCoastingFrom), post-commit passive drift-safety invariance under thruster failure t_f in [t_commit, T]
+    (R_KOZ >= 0, 0 < t_commit <= T, SatisfiesDriftBarrier defined with I_pert), and a necessity
+    counterexample (R_KOZ > 0, T > 0);
+    (3) Bounty.target_3 (Theorem 4.1): abstract dual HJB verification lower bound (T >= 0,
+    IsDualHJBCertificate, terminal bound V <= V_max_T for 0 < m_T <= m_0, IsFeasibleCAMTraj),
+    explicit C^1 3D spectral-norm dual HJB subsolution family explicitDualHJB (T > 0, ||lam|| <= 1),
+    trajectory-adaptive 3D certified Delta-v and Tsiolkovsky propellant lower bounds (R_KOZ >= 0,
+    T > 0, SatisfiesPerturbedHCW, ContinuousOn thrust norm, terminal InKOZSafe), and conditional
+    550 km LEO kernel instantiation (n_eff = 0.00109640 rad/s, T = 2869.5 s, delta_pert = 1.92e-5 m/s^2,
+    lamMax = 1, SatisfiesPerturbedHCW, ContinuousOn thrust norm on [0, T], unmaneuvered miss <= 45 m,
+    terminal InKOZSafe at R_KOZ = 1000 m) certifying hcwDualDvLB > 0.072 m/s (external Python quadrature
+    evaluates the 45 m miss-boundary value to ~0.076604 m/s), Delta-v > 0.072 m/s, and gap
+    0.100747 - Delta-v < 0.029 m/s;
+    (4) Bounty.target_4 (Theorem 5.1): exact 1D directional dual HJB certificate and lower bound
+    (T > 0, v_dir != 0, SatisfiesPerturbedHCW, ContinuousOn thrust norm on [0, T]), branch-independent
+    2D encounter B-plane spectral-norm dual HJB family and certified Delta-v / Tsiolkovsky propellant
+    lower bounds for any orthonormal B-plane basis (e_1, e_2) (T > 0, ||e_1|| = ||e_2|| = 1,
+    <e_1, e_2> = 0, c_1^2 + c_2^2 <= 1, R_B >= 0, SatisfiesPerturbedHCW, ContinuousOn thrust norm on
+    [0, T], B-plane clearance R_B <= bPlaneNorm), and formal operator dominance
+    hcwDirSens n e_1 tau <= hcwBPlaneSpecNorm n e_1 e_2 tau <= hcwSpecNorm n tau (for all tau in R),
+    hcwBPlaneSup <= hcwSpecSup, and hcwBPlaneDriftIntegral <= hcwPertDriftIntegral (n > 0, T > 0,
+    delta >= 0, orthonormal (e_1, e_2) with ||e_1|| = ||e_2|| = 1, <e_1, e_2> = 0).
   authors:
     - "Edwin Jongsma"
     - "Jens Bremer"
@@ -85,7 +58,7 @@ classification:
   msc2020: ["49L25", "49M25", "70M20", "93D05", "68V20"]
 
 sources:
-  - title: "A Machine-Verified Lean 4 Flight-Safety and Certified Fuel Lower-Bound Companion for tudatpy: Post-Commit Drift-Safety, Exact Spectral-Norm Dual HJB Bounds, and Anisotropic Sublevel-Barrier Trapping in Perturbed LEO Collision Avoidance"
+  - title: "Machine-Verified Post-Commit Drift-Safety and Exact 3D / B-Plane Spectral-Norm Fuel Lower Bounds for Short-Lead LEO Collision Avoidance"
     authors:
       - "Edwin Jongsma"
       - "Jens Bremer"
@@ -94,21 +67,35 @@ sources:
     relationship: "formalizes"
     note: >-
       Accompanying manuscript (paper/main.tex, paper/main.pdf) and Lean 4 formalization by
-      Edwin Jongsma and Jens Bremer. Classical and literature-established components formalized here include:
-      unperturbed Hill-Clohessy-Wiltshire (HCW) closed-form coasting and invariants (Hill 1878;
-      Clohessy and Wiltshire 1960), variable-mass Tsiolkovsky propellant balance, scalar Control
-      Barrier Function forward invariance (Ames et al. 2019), primer-vector switching and pointwise
-      second-order cone lossless convexification (Lawden 1963; Acikmese and Ploen 2007; Blackmore,
-      Acikmese, and Carson 2012), reachable-set impulsive fuel-optimal control (Koenig and D'Amico
-      2018), classical smooth HJB verification lower bounds (Fleming and Soner 2006), and
-      tangent-hyperplane keep-out outer-convexification in SCvx/SCP (Morgan, Chung, and Hadaegh
-      2014; Mao, Szmuk, and Acikmese 2016). Relative to these cited works, this submission
-      formalizes an integrated perturbed-HCW certification package in Lean 4 combining a Gronwall
-      post-commit passive drift-safety barrier, an exact HCW spectral-norm directional C^1 dual
-      HJB subsolution family yielding a certified fuel lower bound instantiated to a 550 km LEO
-      tudatpy+pygmo+SLSQP conjunction benchmark (r_max = 1100 m with 550 km drag), and a static 3D
-      anisotropic cost-sublevel trapping proxy with closed-form global minimizer; wider literature
-      priority for individual analytical estimates is not claimed.
+      Edwin Jongsma and Jens Bremer. Classical and literature-established components formalized here
+      include unperturbed HCW coasting dynamics and invariants (Hill 1878; Clohessy and Wiltshire 1960;
+      Bounty.target_1 Part 1), variable-mass Tsiolkovsky propellant balance (Tsiolkovsky 1903;
+      Bounty.target_1 Part 2), passive drift-safety concepts (Fehse 2003; Breger and How 2008),
+      smooth HJB verification / convex duality (Vinter 1993; Fleming and Soner 2006; Bounty.target_3
+      Part 1), and the unperturbed (delta_pert = 0) linear reachable-set / B-plane singular-value limit
+      (Bombardelli and Hernando-Ayuso 2015; Koenig and D'Amico 2018). Beyond the unperturbed impulsive
+      limit, this submission formalizes an integrated Lean 4 package for the delta_pert > 0 variable-mass
+      continuous finite-thrust regime uniting the exact spectral-norm I_pert coasting deviation tube
+      for post-commit passive drift-safety, 3D and branch-independent 2D encounter B-plane spectral-norm
+      C^1 dual HJB lower bounds with formal operator dominance, and a 550 km LEO instantiation aligned
+      with live tudatpy J2 + SRP + exponential-drag propagation (complementing numerical QCQP/Shor SDP
+      and polynomial-optimization relaxations in Vega et al. 2025, Lasserre et al. 2008, and CAM
+      design reviews such as Pavanello et al. 2025). Wider literature priority for individual analytical
+      estimates is unknown and not claimed.
+  - title: "Researches in the Lunar Theory"
+    authors:
+      - "George William Hill"
+    id: "https://doi.org/10.2307/2369430"
+    type: "paper"
+    relationship: "background"
+    note: "Foundational rotating-frame linearized orbital equations and Jacobi integral."
+  - title: "Investigation of Outer Space by Means of Reaction Devices"
+    authors:
+      - "Konstantin E. Tsiolkovsky"
+    id: "https://en.wikipedia.org/wiki/Tsiolkovsky_rocket_equation"
+    type: "paper"
+    relationship: "independently-proves"
+    note: "Classical variable-mass rocket propellant depletion relation formalized in Bounty.target_1 Part 2."
   - title: "Terminal Guidance System for Satellite Rendezvous"
     authors:
       - "W. H. Clohessy"
@@ -117,46 +104,8 @@ sources:
     type: "paper"
     relationship: "independently-proves"
     note: >-
-      Classical derivation of the linearized Hill-Clohessy-Wiltshire (HCW) relative motion
-      equations and closed-form unperturbed coasting solution formalized in Bounty.target_1 Part 1.
-  - title: "Convex Programming Approach to Powered Descent Guidance for Mars Landing"
-    authors:
-      - "Behcet Acikmese"
-      - "Scott R. Ploen"
-    id: "https://doi.org/10.2514/1.27553"
-    type: "paper"
-    relationship: "independently-proves"
-    note: >-
-      Foundational lossless convexification theorem for non-convex minimum-thrust constraints;
-      the pointwise Hamiltonian relaxation and bang-bang (max-min) switching in Bounty.target_3 Part 1
-      formalizes the finite-dimensional Pontryagin core conditioned on exogenous p_v != 0.
-  - title: "Lossless Convexification of Control Constraints for a Class of Nonlinear Optimal Control Problems"
-    authors:
-      - "Lars Blackmore"
-      - "Behcet Acikmese"
-      - "John M. Carson III"
-    id: "https://doi.org/10.1016/j.sysconle.2012.04.010"
-    type: "paper"
-    relationship: "background"
-    note: "Extends lossless convexification theory to nonlinear dynamics and general non-convex control sets."
-  - title: "Successive Convexification of Non-Convex Optimal Control Problems and Its Convergence Properties"
-    authors:
-      - "Yuanqi Mao"
-      - "Michael Szmuk"
-      - "Behcet Acikmese"
-    id: "https://doi.org/10.1109/CDC.2016.7798816"
-    type: "paper"
-    relationship: "independently-proves"
-    note: "Foundational SCvx algorithm and linearized keep-out outer-convexification properties formalized in Bounty.target_6 Parts 1-5."
-  - title: "Model Predictive Control of Swarms of Spacecraft Using Sequential Convex Programming"
-    authors:
-      - "Daniel Morgan"
-      - "Soon-Jo Chung"
-      - "Fred Y. Hadaegh"
-    id: "https://doi.org/10.2514/1.G000218"
-    type: "paper"
-    relationship: "independently-proves"
-    note: "Establishes tangent-hyperplane keep-out zone outer-convexification for spacecraft SCP, formalized in Bounty.target_6 Parts 1-5."
+      Classical derivation of the linearized Hill-Clohessy-Wiltshire (HCW) relative motion equations
+      and closed-form unperturbed coasting solution formalized in Bounty.target_1 Part 1.
   - title: "Controlled Markov Processes and Viscosity Solutions (2nd ed.)"
     authors:
       - "Wendell H. Fleming"
@@ -164,19 +113,7 @@ sources:
     id: "https://doi.org/10.1007/0-387-31071-1"
     type: "book"
     relationship: "independently-proves"
-    note: "Standard reference for smooth Hamilton-Jacobi-Bellman verification lower bounds formalized in Bounty.target_3 Part 2 and Bounty.target_4 Part 4."
-  - title: "Control Barrier Functions: Theory and Applications"
-    authors:
-      - "Aaron D. Ames"
-      - "Samuel Coogan"
-      - "Magnus Egerstedt"
-      - "Gennaro Notomista"
-      - "Koushil Sreenath"
-      - "Paulo Tabuada"
-    id: "https://doi.org/10.23919/ECC.2019.8796030"
-    type: "paper"
-    relationship: "independently-proves"
-    note: "Establishes differential Control Barrier Function (CBF) forward invariance, formalized as a first-order scalar comparison lemma in Bounty.target_2 Part 3."
+    note: "Standard reference for smooth Hamilton-Jacobi-Bellman verification lower bounds formalized in Bounty.target_3 Part 1."
   - title: "Safe Trajectories for Autonomous Rendezvous of Spacecraft"
     authors:
       - "Louis Breger"
@@ -190,8 +127,16 @@ sources:
       - "Richard B. Vinter"
     id: "https://doi.org/10.1137/0331024"
     type: "paper"
+    relationship: "independently-proves"
+    note: "Establishes smooth HJB subsolution convex duality formalized in Bounty.target_3 Part 1 and underlying the explicit 3D and B-plane dual HJB families in Bounty.target_3 and Bounty.target_4."
+  - title: "Optimal Impulsive Collision Avoidance in Low Earth Orbit"
+    authors:
+      - "Claudio Bombardelli"
+      - "Javier Hernando-Ayuso"
+    id: "https://doi.org/10.2514/1.G000742"
+    type: "paper"
     relationship: "background"
-    note: "Establishes smooth HJB subsolution convex duality underlying the directional dual HJB family in Bounty.target_5."
+    note: "Analytical B-plane STM eigenproblem / singular-value formulation for impulsive circular-orbit LEO CAM, closely related to the unperturbed (delta_pert = 0) B-plane limit."
   - title: "Fast Algorithm for Fuel-Optimal Impulsive Control of Linear Systems with Time-Varying Cost"
     authors:
       - "Adam W. Koenig"
@@ -199,16 +144,59 @@ sources:
     id: "https://arxiv.org/abs/1804.06099"
     type: "paper"
     relationship: "background"
-    note: "Reachable-set / semi-infinite convex programming algorithm for fuel-optimal impulsive control of LTV spacecraft relative-motion systems, complementary to the Lean-certified continuous finite-thrust fuel lower bound in Bounty.target_5."
+    note: "Reachable-set / semi-infinite convex programming algorithm for fuel-optimal impulsive control of LTV relative-motion systems, recovering the delta_pert = 0 limit."
+  - title: "CAMmary: A Review of Spacecraft Collision Avoidance Manoeuvre Design Methods"
+    authors:
+      - "Zeno Pavanello"
+      - "Luigi De Maria"
+      - "Andrea De Vittori"
+      - "Michele Maestrini"
+      - "Pierluigi Di Lizia"
+      - "Roberto Armellin"
+    id: "https://arxiv.org/abs/2503.22555"
+    type: "paper"
+    relationship: "background"
+    note: "Comprehensive review of modern deterministic and stochastic spacecraft CAM design methods."
+  - title: "Nonlinear Optimal Control via Occupation Measures and LMI-Relaxations"
+    authors:
+      - "Jean-Bernard Lasserre"
+      - "Didier Henrion"
+      - "Christophe Prieur"
+      - "Emmanuel Trélat"
+    id: "https://doi.org/10.1137/070685051"
+    type: "paper"
+    relationship: "background"
+    note: "Foundational occupation-measure / moment-SOS LMI hierarchy for polynomial optimal control lower bounds and dual HJB subsolutions."
+  - title: "Convex Maneuver Planning for Spacecraft Collision Avoidance"
+    authors:
+      - "Fausto Vega"
+      - "Jon Arrizabalaga"
+      - "Ryan Watson"
+      - "Zachary Manchester"
+    id: "https://arxiv.org/abs/2510.19058"
+    type: "paper"
+    relationship: "background"
+    note: "QCQP + Shor SDP relaxation for low-thrust LEO collision avoidance with probability-of-collision constraints."
   - title: "The Open-Source Astrodynamics Tudatpy Software -- Overview for Planetary Mission Design and Science Analysis"
     authors:
       - "Dominic Dirkx"
-      - "Erwin Mooij"
-      - "Tudat Development Team"
+      - "Marie Fayolle"
+      - "Geoffrey Garrett"
+      - "Miguel Avillez"
+      - "Kevin Cowan"
+      - "Sean Cowan"
+      - "Joao Encarnacao"
+      - "Carlos Fortuny Lombrana"
+      - "Jérémie Gaffarel"
+      - "Jonas Hener"
+      - "Xuanyu Hu"
+      - "Maarten van Nistelrooij"
+      - "Filippo Oggionni"
+      - "Michael Plumaris"
     id: "https://doi.org/10.5194/epsc2022-253"
     type: "paper"
     relationship: "background"
-    note: "High-fidelity astrodynamics propagator (tudatpy 1.1.0, https://github.com/tudat-team/tudatpy) used externally in scripts/tudat_leo_cam_benchmark.py for the 550 km LEO J2+SRP conjunction benchmark."
+    note: "High-fidelity astrodynamics propagator (tudatpy 1.1.0) used externally in scripts/tudat_leo_cam_benchmark.py for 550 km LEO J2 + SRP + ExponentialAtmosphere drag propagation."
   - title: "A Parallel Global Multiobjective Framework for Optimization: Pagmo"
     authors:
       - "Francesco Biscani"
@@ -216,19 +204,19 @@ sources:
     id: "https://doi.org/10.21105/joss.02338"
     type: "paper"
     relationship: "background"
-    note: "Global optimization library (pygmo 2.19.7) paired with SciPy SLSQP boundary polish externally to solve both prograde and retrograde CAM branches."
+    note: "Global optimization library (pygmo 2.19.7) paired with SciPy SLSQP externally to compute fixed-epoch and free-epoch CAM solutions."
 
 status:
   scope: >-
-    Complete formalization of all seven compared declarations (Bounty.target_1 through Bounty.target_7:
-    5 substantive theorems and 2 summary corollaries) under the linearized HCW + bounded L-infinity
-    perturbation (delta_pert) + Tsiolkovsky + Keep-Out Ellipsoid (KOZ) mathematical model. Does NOT
-    formalize nonlinear spherical-harmonic numerical integration, ODE existence/uniqueness,
-    Caratheodory/piecewise-continuous switching controls, dynamical PMP transversality (p_v(t) != 0
-    a.e. under active KOZ constraints), or full continuous-time SCvx global convergence inside Lean 4.
-    All 7 compared theorems in Challenge.lean are proved in Solution.lean with zero sorry, zero
-    admit, zero native_decide, zero warnings under -DwarningAsError=true, and only Lean's three
-    standard axioms.
+    Complete formalization of all four compared theorems (Bounty.target_1 through Bounty.target_4)
+    under the linearized HCW + bounded L-infinity perturbation (delta_pert) + Tsiolkovsky + Keep-Out
+    Ellipsoid (KOZ) mathematical model. Lean 4 proves conditional theorems assuming
+    SatisfiesPerturbedHCW (||d_pert(t)|| <= delta_pert); it does NOT verify that externally propagated
+    tudatpy trajectories satisfy delta_pert, nor does it formalize 3D covariance / P_c constraints,
+    navigation/density/burn-execution uncertainties, ODE existence/uniqueness, or Caratheodory /
+    piecewise-continuous controls. All 4 theorems in Challenge.lean are proved in Solution.lean with
+    zero sorry, zero admit, zero native_decide, zero warnings under -DwarningAsError=true, and only
+    Lean's three standard axioms.
   sorry_count: 0
   sorry_in_definitions: 0
   axioms:
@@ -243,23 +231,23 @@ automation:
         - "large language models via human-in-the-loop Lean 4 proving harness"
       framework: "proof_harness (https://github.com/dionyziuz/proof_harness)"
       tool_setup: >-
-        Exploratory lemma discovery and Lean 4 proof synthesis carried out with the author's
+        Exploratory lemma discovery and Lean 4 proof synthesis carried out with the authors'
         human-in-the-loop Lean 4 proving harness against leanprover/lean4:v4.35.0-rc2 and Mathlib,
-        followed by BFS dead-code pruning and linter cleanup.
+        followed by dead-code pruning and warning-free linter cleanup.
       cost:
         wall_time: "not tracked"
         spend_usd: "not tracked"
         hardware: "local workstation and API inference"
       prompting_notes: >-
-        Multi-stage human-guided formalization loop paired with live tudatpy 1.1.0 + pygmo 2.19.7
-        + SciPy SLSQP numerical conjunction benchmarking and Python non-vacuity checks.
+        Human-guided formalization loop paired with live tudatpy 1.1.0 (J2 + SRP + ExponentialAtmosphere
+        drag) + pygmo 2.19.7 + SciPy SLSQP 16-case conjunction benchmarking.
     - method: "manual"
       models: []
       framework: "n/a"
       tool_setup: >-
-        Human problem formulation, astrodynamics modeling scope definition, tudatpy+pygmo+SLSQP
-        benchmark design, statement fidelity audit, dead-code pruning, warning-free Lean cleanup,
-        manuscript authoring, and standalone Challenge/Solution packaging.
+        Problem formulation, J2 reference-orbit residual analysis, active-drag tudatpy benchmark design,
+        statement-fidelity audit, pruning of redundant theorems, warning-free Lean cleanup, manuscript
+        authoring, and standalone Challenge/Solution packaging.
       cost:
         wall_time: "not tracked"
         spend_usd: "0"
@@ -267,41 +255,41 @@ automation:
       prompting_notes: "n/a"
   spend_usd: "not tracked"
   notes: >-
-    All seven formal declarations were machine-checked by the Lean 4 kernel (v4.35.0-rc2 / Mathlib,
+    All four formal theorems were machine-checked by the Lean 4 kernel (v4.35.0-rc2 / Mathlib,
     zero errors and zero warnings under -DwarningAsError=true, standard axioms only).
 
 fidelity:
   divergences: >-
     Relative orbital dynamics are formalized via linearized Hill-Clohessy-Wiltshire (HCW) equations
-    with an explicit bounded L-infinity perturbation term delta_pert >= 0 enclosing differential
-    J2 (at r_max = 1100 m), radial two-body remainder, SRP, and 550 km atmospheric drag
-    accelerations, rather than full nonlinear spherical-harmonic integration inside Lean. Three
-    domain record structures (KOZMatrix, OrbitalParams, RelTraj) and 34 explicit def/abbrev
-    primitives are shared verbatim between Challenge.lean and Solution.lean; all 34 def/abbrev
-    constants are checked in comparator.json definition_names.
+    with an explicit bounded L-infinity perturbation term delta_pert >= 0 rather than full nonlinear
+    spherical-harmonic integration inside Lean. Three domain record structures (KOZMatrix,
+    OrbitalParams, RelTraj) and 40 explicit def/abbrev primitives are shared verbatim between
+    Challenge.lean and Solution.lean; all 40 def/abbrev constants are checked in comparator.json
+    definition_names.
 
 review:
   status: "self-assessed"
   reviewers:
     - "Edwin Jongsma"
+    - "Jens Bremer"
   notes: >-
     No independent human peer refereeing has occurred. Two internal review activities were carried
-    out prior to publication: (1) manual author audit by Edwin Jongsma separated into (a) a
-    statement-and-type audit of Challenge.lean (verifying classical modeling fidelity, definitional
-    type equality against Solution.lean, non-vacuity Python witnesses for conditional theorems, and
-    that its deliberate sorry placeholders appear only in the 7 theorem bodies) and (b) a
-    proof-and-kernel audit of Solution.lean (verifying zero warnings under -DwarningAsError=true on
-    leanprover/lean4:v4.35.0-rc2, standard axioms only ([propext, Classical.choice, Quot.sound]),
-    BFS pruning of all unreachable dead-code helpers, and absence of forbidden tokens including
-    sorry, admit, native_decide, unsafe, implemented_by, extern, and axiom); and (2) automated
-    LLM-assisted pre-submission schema, parity, and manuscript-auditing checks on the repository
-    and companion manuscript, with all blocking/critical/major findings resolved prior to final
-    commit.
+    out prior to publication: (1) manual author audit by Edwin Jongsma and Jens Bremer covering
+    (a) statement-and-type audit of Challenge.lean (verifying physical modeling fidelity, definitional
+    equality against Solution.lean, non-vacuity witnesses, and deliberate sorry placeholders only in
+    the 4 theorem bodies) and (b) proof-and-kernel audit of Solution.lean (verifying zero warnings
+    under -DwarningAsError=true on leanprover/lean4:v4.35.0-rc2, standard axioms only
+    ([propext, Classical.choice, Quot.sound]), zero unreachable helpers, and absence of forbidden
+    tokens including sorry, admit, native_decide, unsafe, implemented_by, extern, and axiom); and
+    (2) automated LLM-assisted pre-submission schema, parity, and manuscript-auditing checks on the
+    repository and companion manuscript (referred to in earlier internal commit messages as Gate A/B/C
+    pre-submission audits, not external peer review), with all blocking/critical/major findings resolved
+    prior to final commit.
 
 alignment:
   namespace: "Bounty"
   statements:
-    - source: "Theorem 2.1 — HCW Coasting Invariants, Tsiolkovsky Propellant Balance, and Non-Convex KOZ"
+    - source: "Theorem 2.1 — HCW Coasting Invariants and Tsiolkovsky Balance"
       lean: "Bounty.target_1"
       module: "Challenge"
       status: "proved"
@@ -309,100 +297,53 @@ alignment:
         (1) For n > 0 and any initial LVLH state (r_0, v_0), (hcwCoastPos, hcwCoastVel) solves the
         unperturbed HCW ODEs for all tau in R and conserves hcwEnergy and hcwDriftRate;
         (2) for T >= 0, SatisfiesPerturbedHCW p T tr, and ContinuousOn (vecNorm o tr.u) [0, T],
-        exact Tsiolkovsky depletion m(T) = m(0)*exp(-Delta_v/v_e), m(T) <= m(0), and
-        m(0) - m(T) <= T_max * T / v_e hold;
-        (3) for R_KOZ > 0, K : KOZMatrix, and static r_deb : Vec3, InKOZSafe is strictly non-convex.
-    - source: "Theorem 3.1 — Post-Commit Passive Drift-Safety Invariance under Thruster Failure"
+        exact Tsiolkovsky depletion m(T) = m(0)*exp(-Delta_v/v_e), m(0) - m(T) = m(0)*(1 - exp(-Delta_v/v_e)),
+        m(T) <= m(0), and m(0) - m(T) <= T_max * T / v_e hold.
+    - source: "Theorem 3.1 — Exact I_pert Coasting Tube, Post-Commit Passive Drift-Safety, and Necessity"
       lean: "Bounty.target_2"
       module: "Challenge"
       status: "proved"
       note: >-
-        (1) For 0 <= t_f <= T and IsCoastingFrom p T t_f tr coast, coast deviation from nominal HCW
-        is bounded by hcwPertTube p.n p.delta_pert (t - t_f) on [t_f, T];
+        (1) For 0 <= t_f <= T and IsCoastingFrom p T t_f tr coast, coast position deviation from
+        nominal HCW coasting is bounded by exact spectral-norm perturbation integral
+        hcwPertDriftIntegral p.n p.delta_pert (t - t_f) for all t in [t_f, T];
         (2) for R_KOZ >= 0 and minimum commit epoch 0 < t_commit <= T, if SatisfiesDriftBarrier
-        holds at every post-commit failure epoch t_f in [t_commit, T], then every post-failure
-        coasting branch stays InKOZSafe on [t_f, T];
-        (3) scalar CBF forward invariance for t_f <= T, any alpha in R, initial InKOZSafe, and
-        dh + alpha*h >= 0 (first-order scalar comparison lemma; position KOZ has relative degree 2
-        with respect to HCW thrust);
-        (4) necessity / counterexample witness with R_KOZ > 0, T > 0 showing nominal KOZ safety
-        does not imply post-failure coast safety.
-    - source: "Theorem 4.1 — Pointwise Lossless Convexification, Abstract Dual HJB Bound, and Equal-Radius Asymmetric Witness"
+        (defined with hcwPertDriftIntegral) holds at every t_f in [t_commit, T], then every
+        zero-thrust post-failure coasting branch remains InKOZSafe on [t_f, T];
+        (3) necessity counterexample witness with R_KOZ > 0, T > 0 showing nominal KOZ safety on
+        [0, T] does not imply post-failure coast safety.
+    - source: "Theorem 4.1 — Dual HJB Verification, 3D Spectral-Norm Lower Bound, and 550 km LEO Certificate"
       lean: "Bounty.target_3"
       module: "Challenge"
       status: "proved"
       note: >-
-        (1) For m > 0, v_e > 0, 0 < T_min <= T_max, exogenous p_v != 0, IsRelaxedHamiltonianMax
-        implies pointwise recovery u* = (Gamma*/||p_v||) p_v, ||u*|| = Gamma* in [T_min, T_max],
-        and bang-bang (max-min) switching via switchingFunction;
-        (2) for T >= 0, any IsDualHJBCertificate V with V(T, r_T, v_T, m_T) <= V_max_T for
+        (1) For T >= 0, any IsDualHJBCertificate V with V(T, r_T, v_T, m_T) <= V_max_T for
         0 < m_T <= m_0 certifies V(0, r_0, v_0, m_0) - V_max_T <= m(0) - m(T) for every
         IsFeasibleCAMTraj;
-        (3) equal-radius opposite-side asymmetric cost witness with R_KOZ > 0, alpha > 1, c_1 < 0,
-        ContinuousOn KOZ-safe paths sharing endpoints, equal Euclidean radius and opposite
-        along-track signs at t = 1/2, unsafe midpoint, and strictly ordered anisotropic costs
-        0 < camAnisoCost(r_left(1/2)) < camAnisoCost(r_right(1/2)).
-    - source: "Corollary 4.1 — Summary Conjunction: Tsiolkovsky Balance, Post-Commit Drift-Safety, Pointwise Lossless Convexification, and Dual-HJB Gap"
+        (2) for T > 0 and ||lam|| <= 1, explicitDualHJB (built from hcwSpecNorm, hcwSpecSup,
+        hcwPertDriftIntegral) globally satisfies IsDualHJBCertificate;
+        (3) for R_KOZ >= 0, T > 0, SatisfiesPerturbedHCW, ContinuousOn thrust norm, and terminal
+        InKOZSafe, hcwDualDvLB <= Delta-v and the corresponding Tsiolkovsky propellant lower bound hold;
+        (4) conditional 550 km LEO instantiation with J2-adjusted n_eff = 109640/10^8 rad/s,
+        T = 5739/2 s, complete quiet-solar r_max = 1100 m / v_max = 0.70 m/s envelope
+        delta_pert = 192/10^7 m/s^2, K.lamMax = 1, SatisfiesPerturbedHCW, ContinuousOn thrust norm on
+        [0, T], unmaneuvered miss <= 45 m, and terminal InKOZSafe at R_KOZ = 1000 m certifies
+        hcwDualDvLB > 0.072 m/s (external Python quadrature evaluates the 45 m miss-boundary value to
+        ~0.076604 m/s), Delta-v > 0.072 m/s, and 0.100747 - Delta-v < 0.029 m/s.
+    - source: "Theorem 5.1 — Directional and 2D Encounter B-Plane Dual HJB Bounds and Dominance"
       lean: "Bounty.target_4"
       module: "Challenge"
       status: "proved"
       note: >-
-        Summary conjunction uniting Tsiolkovsky balance (T >= 0, SatisfiesPerturbedHCW, ContinuousOn
-        thrust norm), post-commit passive drift-safety under thruster failure t_f in [t_commit, T]
-        (R_KOZ >= 0, 0 < t_commit <= T, SatisfiesDriftBarrier at all t_f in [t_commit, T],
-        IsCoastingFrom), pointwise lossless convexification zero-gap (m > 0, v_e > 0,
-        0 < T_min <= T_max, p_v != 0, IsRelaxedHamiltonianMax), and dual HJB lower-bound gap
-        comparison (T >= 0, IsDualHJBCertificate, terminal bound V <= V_max_T for 0 < m_T <= m_0,
-        IsFeasibleCAMTraj on tr_alt).
-    - source: "Theorem 5.1 — Exact Spectral-Norm Directional Dual HJB Family, Certified Fuel Lower Bound, and 550 km LEO Certification"
-      lean: "Bounty.target_5"
-      module: "Challenge"
-      status: "proved"
-      note: >-
-        (1) For T > 0 and ||lam|| <= 1, explicitDualHJB (built from exact HCW spectral norm
-        hcwSpecNorm, running supremum hcwSpecSup, and exact drift integral hcwPertDriftIntegral;
-        globally C^1 / C^{1,1} and C^infinity away from t = T) globally satisfies IsDualHJBCertificate;
-        (2) for R_KOZ >= 0, T > 0, SatisfiesPerturbedHCW, ContinuousOn thrust norm, and terminal
-        InKOZSafe, instantiating explicitDualHJB with trajectory-adaptive lam(tr) inside target_3(2)
-        proves both the certified fuel lower bound hcwDualDvLB <= Delta-v and the Tsiolkovsky
-        propellant lower bound across all differentiable trajectories with continuous thrust norm
-        within the delta_pert envelope;
-        (3) for the 550 km Starlink LEO parameters under the r_max = 1100 m 3D J2 Jacobian + radial
-        two-body + SRP + quiet-solar (F10.7 = 70) 550 km drag envelope (n = 0.00109482 rad/s,
-        T = 2869.5 s, delta_pert = 1.15e-5 m/s^2, lamMax = 1, SatisfiesPerturbedHCW, ContinuousOn
-        thrust norm, unmaneuvered miss <= 45 m, terminal InKOZSafe at R_KOZ = 1000 m), certifies
-        hcwDualDvLB > 0.081 m/s (exact ~0.0844 m/s), Delta-v > 0.081 m/s, and lower-bound gap
-        0.100747 - Delta-v < 0.020 m/s relative to the converged numerical pygmo+SLSQP impulsive
-        retrograde solution.
-    - source: "Theorem 6.1 — SCvx Outer-Convexification Safety, Trust-Region Feasibility, and Static 3D Anisotropic Sublevel-Barrier Trapping Proxy"
-      lean: "Bounty.target_6"
-      module: "Challenge"
-      status: "proved"
-      note: >-
-        (1) For R_KOZ >= 0 and safe r_ref, InLinearizedKOZ implies InKOZSafe;
-        (2) for theta in [0, 1], InLinearizedKOZ is convex;
-        (3)-(5) r_ref is self-feasible, strict clearance >= R_KOZ + eps (eps >= 0) gives a feasible
-        ball of radius eps / sqrt(lamMax), and multi-step SCvx iterates stay InKOZSafe by induction
-        from initial InKOZSafe (r_seq 0);
-        (6) for R_KOZ > 0 and safe r_ref, non-positive P-inner product excludes InLinearizedKOZ;
-        (7) independent static 3D spherical-KOZ anisotropic cost-sublevel trapping proxy and
-        closed-form global minimizer: under R_KOZ > 0, -R_KOZ < c_1 < 0, alpha > 1 + 2(-c_1)/R_KOZ,
-        delta_gap > 0 satisfying basin non-vacuity inequality 2(-c_1)*delta_gap + (alpha-1)*delta_gap^2
-        < (alpha-1)*R_KOZ^2 - 2(-c_1)*R_KOZ, Delta_tr < 2 * delta_gap, r_seq 0 1 > delta_gap,
-        spherical KOZ feasibility R_KOZ^2 <= vecNormSq(r_seq k) for all k, strict barrier-sublevel cap
-        camAnisoCost(r_seq 0) < (-delta_gap - c_1)^2 + alpha*(R_KOZ^2 - delta_gap^2), monotone
-        descent, and step bound ||r_seq(k+1) - r_seq(k)|| <= Delta_tr, all iterates remain trapped at
-        r_seq k 1 > delta_gap with cost >= (R_KOZ - c_1)^2 and permanent suboptimality
-        >= 4 * R_KOZ * (-c_1) relative to global minimizer r_star = [0, -R_KOZ, 0].
-    - source: "Corollary 7.1 — 7-Way Summary Conjunction: Post-Commit Drift-Safety, Lossless Convexification, Spectral-Norm Dual HJB Lower Bound, and Anisotropic Sublevel-Barrier Trapping"
-      lean: "Bounty.target_7"
-      module: "Challenge"
-      status: "proved"
-      note: >-
-        7-way summary conjunction uniting post-commit passive drift-safety invariance (target_2),
-        pointwise lossless convexification zero-gap (target_3), exact spectral-norm directional
-        C^1 dual HJB certificate and trajectory-adaptive certified Delta-v lower bound (target_5),
-        550 km Starlink LEO certification under r_max = 1100 m + quiet-solar drag
-        delta_pert = 1.15e-5 m/s^2 (target_5), multi-step SCvx safety invariance (target_6), and
-        static 3D anisotropic sublevel-barrier trapping with certified global minimizer
-        r_star = [0, -R_KOZ, 0] (target_6).
+        (1) For T > 0 and v_dir != vecZero, explicitDirDualHJB globally satisfies
+        IsDualHJBCertificate and certifies the 1D directional fuel lower bound for all
+        SatisfiesPerturbedHCW trajectories with ContinuousOn thrust norm on [0, T];
+        (2) for T > 0, any orthonormal B-plane basis (e_1, e_2) (vecNorm e_1 = 1, vecNorm e_2 = 1,
+        vecDot e_1 e_2 = 0), and c_1^2 + c_2^2 <= 1, explicitBPlaneDualHJB globally satisfies
+        IsDualHJBCertificate, and for R_B >= 0, SatisfiesPerturbedHCW p T tr, ContinuousOn thrust norm
+        on [0, T], and terminal B-plane clearance R_B <= bPlaneNorm, hcwBPlaneDualDvLB <= Delta-v and
+        the corresponding Tsiolkovsky propellant lower bound hold;
+        (3) operator dominance for n > 0, T > 0, delta >= 0, and orthonormal (e_1, e_2) (vecNorm e_1 = 1,
+        vecNorm e_2 = 1, vecDot e_1 e_2 = 0): for all tau in R, hcwDirSens n e_1 tau <=
+        hcwBPlaneSpecNorm n e_1 e_2 tau <= hcwSpecNorm n tau, and hcwBPlaneSup <= hcwSpecSup and
+        hcwBPlaneDriftIntegral <= hcwPertDriftIntegral.
