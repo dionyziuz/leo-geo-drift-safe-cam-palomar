@@ -498,8 +498,8 @@ def compute_perturbation_budget(
     d_cor = ref_j2[f"op_coriolis_{tag}_s1"] * v_max
     # Exact Lagrange upper bound on inward 3D 2-body nonlinearity: 3*mu*r_max^2 / (r_min - r_max)^4
     d_2b_nl = 3.0 * mu_earth / ((r_min_m - r_max) ** 4) * (r_max ** 2)
-    # Conservative full-spacecraft SRP (consistent with conservative full-SC drag, covering eclipse splits)
-    d_srp = (SC_CR * SC_AREA / SC_MASS) * P_SUN
+    # Conservative full-spacecraft SRP including Earth perihelion (0.983 AU at J2000 Jan 1) & eclipse splits
+    d_srp = (SC_CR * SC_AREA / SC_MASS) * P_SUN / (0.983 ** 2)
     # Conservative full-spacecraft drag upper-bounding differential drag (altitude & ballistic-coeff variations)
     rho_max_box = rho_550 * math.exp((SMA - (r_min_m - r_max)) / H_SCALE)
     d_drag_sc = 0.5 * rho_max_box * b_sc * (v_orb ** 2)
@@ -885,27 +885,36 @@ def main() -> None:
         r_box_q, v_box_q, d_cert_q, r_tube_q, v_tube_q = solve_coupled_tube_fp(hcw_arc, hcw_vel, RHO_550_QUIET)
         r_box_a, v_box_a, d_cert_a, r_tube_a, v_tube_a = solve_coupled_tube_fp(hcw_arc, hcw_vel, RHO_550_ACTIVE)
 
-        def eval_coast_margin(delta_use: float, t_comm: float) -> Tuple[float, float]:
+        def eval_coast_margin(delta_use: float, t_comm: float) -> Tuple[float, float, float]:
+            """Returns (state_cond_margin, state_cond_t, t0_apriori_margin) over [t_comm, t_safe]."""
             min_m = 1e9
             min_t = 0.0
+            min_apriori = 1e9
             sep_c = np.linalg.norm(hcw_arc - deb_lvlh_safe, axis=1)
             for k in range(int(t_comm), len(t_safe_fine)):
                 tau_k = int(k - int(t_comm))
                 m_k = float(sep_c[k] - (R_KOZ + delta_use * unit_i_pert_1s[tau_k]))
+                m_ap = float(sep_c[k] - (R_KOZ + delta_use * unit_i_pert_1s[k]))
                 if m_k < min_m:
                     min_m, min_t = m_k, float(t_safe_fine[k])
+                if m_ap < min_apriori:
+                    min_apriori = m_ap
             for idx_d, td in enumerate(t_fly_dense):
                 r_h_d = hcw_coast_pos(n_eff_lean, np.zeros(3), dv_cand, float(td))
                 sep_d = float(np.linalg.norm(r_h_d - deb_lvlh_dense[idx_d]))
                 tau_d = float(td) - t_comm
                 i_p_d = delta_use * float(np.interp(tau_d, t_safe_fine, unit_i_pert_1s))
+                i_p_t0 = delta_use * float(np.interp(float(td), t_safe_fine, unit_i_pert_1s))
                 m_d = sep_d - (R_KOZ + i_p_d)
+                m_ap_d = sep_d - (R_KOZ + i_p_t0)
                 if m_d < min_m:
                     min_m, min_t = m_d, float(td)
-            return min_m, min_t
+                if m_ap_d < min_apriori:
+                    min_apriori = m_ap_d
+            return min_m, min_t, min_apriori
 
-        min_m_q, min_t_q = eval_coast_margin(d_cert_q, t_commit_imp)
-        min_m_a, min_t_a = eval_coast_margin(d_cert_a, t_commit_imp)
+        min_m_q, min_t_q, min_ap_q = eval_coast_margin(d_cert_q, t_commit_imp)
+        min_m_a, min_t_a, min_ap_a = eval_coast_margin(d_cert_a, t_commit_imp)
 
         # Live Tudat execution (quiet & active unpinned)
         s_b = sc_state0.copy()
@@ -952,14 +961,16 @@ def main() -> None:
             "dv_lvlh_mps": [round(float(v), 6) for v in dv_cand],
             "dv_norm_mps": round(float(np.linalg.norm(dv_cand)), 6),
             "min_drift_barrier_margin_quiet_m": round(min_m_q, 2),
+            "min_drift_barrier_margin_t0_apriori_quiet_m": round(min_ap_q, 2),
             "min_margin_epoch_quiet_s": round(min_t_q, 2),
             "active_coupled_delta_mps2": d_cert_a,
-            "min_drift_barrier_margin_active_m": round(min_m_a, 2),
+            "min_drift_barrier_margin_active_repinned_m": round(min_m_a, 2),
             "coupled_tube_self_consistent_quiet": bool(
                 r_tube_q <= r_box_q
                 and v_tube_q <= v_box_q
                 and max_res_arc <= d_cert_q
                 and min_m_q > 0.0
+                and min_ap_q > 0.0
             ),
             "tudat_quiet_min_miss_m": round(d_q, 2),
             "tudat_quiet_t_ca_s": round(t_ca_q, 3),
@@ -977,10 +988,12 @@ def main() -> None:
     t_commit_fin = 45.0
     # Cumulative fraction of raised-cosine impulse delivered by t_commit = 45 s:
     # f(t) = t/T_b - sin(2*pi*t/T_b)/(2*pi); at 45/60 = 0.75: 0.75 + 1/(2*pi) = 0.909155!
-    # Choose total burn scaling 1.50x so even a mid-burn cutoff at t_f = 45 s delivers ~1.364x and clears coupled tube!
+    # Choose total burn scaling 1.55x so BOTH state-conditioned AND full t=0 a-priori [0, t_commit]-leakage
+    # drift-barrier margins remain strictly positive (> +25 m) across every mid-burn cutoff t_f in [45, 60] s!
+    _, deb_safe_a_1s, _ = propagate_body(bodies_a, "Debris", deb_state0, t0, t_safe, step=1.0)
     for label, base_dv, scale_fin in [
-        ("finite_burn_midcutoff_retrograde", np.array(results_branches["branch_retrograde"]["dv_lvlh_mps"]), 1.50),
-        ("finite_burn_midcutoff_prograde", np.array(results_branches["branch_prograde"]["dv_lvlh_mps"]), 1.50),
+        ("finite_burn_midcutoff_retrograde", np.array(results_branches["branch_retrograde"]["dv_lvlh_mps"]), 1.55),
+        ("finite_burn_midcutoff_prograde", np.array(results_branches["branch_prograde"]["dv_lvlh_mps"]), 1.55),
     ]:
         dv_tot_vec = base_dv * scale_fin
         # Integrate exact smooth raised-cosine thrust in HCW on [0, t_burn] using RK4 (dt = 0.1 s)
@@ -1027,6 +1040,7 @@ def main() -> None:
 
         # Sweep EVERY mid-burn cutoff epoch t_f in [45, 60] s (1 s steps) AND verify ALL post-burn t_f in [60, 2900] s!
         worst_cutoff_margin = 1e9
+        worst_cutoff_apriori = 1e9
         worst_cutoff_tf = 0.0
         worst_cutoff_t = 0.0
         cutoff_margins_by_tf = {}
@@ -1034,30 +1048,41 @@ def main() -> None:
             idx_tf = int(round(tf_int / dt_b))
             r_tf, v_tf = r_b[idx_tf], v_b[idx_tf]
             m_tf = 1e9
+            m_tf_ap = 1e9
             t_tf_min = 0.0
             for k in range(tf_int, len(t_safe_fine)):
                 tk = float(t_safe_fine[k])
                 r_c = hcw_coast_pos(n_eff_lean, r_tf, v_tf, tk - tf_int)
                 sep = float(np.linalg.norm(r_c - deb_lvlh_safe[k]))
                 m_k = sep - (R_KOZ + d_cert_f * float(unit_i_pert_1s[k - tf_int]))
+                m_ap = sep - (R_KOZ + d_cert_f * float(unit_i_pert_1s[k]))
                 if m_k < m_tf:
                     m_tf, t_tf_min = m_k, tk
+                if m_ap < m_tf_ap:
+                    m_tf_ap = m_ap
             for idx_d, td in enumerate(t_fly_dense):
                 r_c = hcw_coast_pos(n_eff_lean, r_tf, v_tf, float(td) - tf_int)
                 sep = float(np.linalg.norm(r_c - deb_lvlh_dense[idx_d]))
                 i_p_d = d_cert_f * float(np.interp(float(td) - tf_int, t_safe_fine, unit_i_pert_1s))
+                i_p_t0 = d_cert_f * float(np.interp(float(td), t_safe_fine, unit_i_pert_1s))
                 m_d = sep - (R_KOZ + i_p_d)
+                m_ap_d = sep - (R_KOZ + i_p_t0)
                 if m_d < m_tf:
                     m_tf, t_tf_min = m_d, float(td)
+                if m_ap_d < m_tf_ap:
+                    m_tf_ap = m_ap_d
             if tf_int in (45, 50, 55, 60):
                 cutoff_margins_by_tf[f"tf_{tf_int}s_margin_m"] = round(m_tf, 2)
+                cutoff_margins_by_tf[f"tf_{tf_int}s_t0_apriori_margin_m"] = round(m_tf_ap, 2)
             if m_tf < worst_cutoff_margin:
                 worst_cutoff_margin = m_tf
                 worst_cutoff_tf = float(tf_int)
                 worst_cutoff_t = t_tf_min
+            if m_tf_ap < worst_cutoff_apriori:
+                worst_cutoff_apriori = m_tf_ap
 
-        # Live Tudat validation of BOTH the t_f = 45 s mid-burn cutoff state AND full 60 s burn state!
-        def propagate_from_lvlh_state(tf_s: float, r_lvlh_tf: np.ndarray, v_lvlh_tf: np.ndarray, env_bodies, d_t, d_s) -> Tuple[float, float]:
+        # Live Tudat validation on EXACT MATCHING 1.0 s grid (eliminating any np.interp orbital sagitta error!)
+        def propagate_from_lvlh_state(tf_s: float, r_lvlh_tf: np.ndarray, v_lvlh_tf: np.ndarray, env_bodies, deb_1s_states: np.ndarray) -> Tuple[float, float]:
             k_tf = int(round(tf_s))
             r_ref_tf = sc_ref_safe_f[k_tf, :3]
             v_ref_tf = sc_ref_safe_f[k_tf, 3:]
@@ -1068,14 +1093,13 @@ def main() -> None:
             dv_rot = v_lvlh_tf[0] * rh + v_lvlh_tf[1] * th + v_lvlh_tf[2] * ch
             dv_eci = dv_rot + np.cross(omega_tf, dr_eci)
             s_tf = np.concatenate([r_ref_tf + dr_eci, v_ref_tf + dv_eci])
-            tp, sp, _ = propagate_body(env_bodies, "Spacecraft", s_tf, tf_s, t_end, step=step)
-            return min_miss_hermite(tp, sp, d_t, d_s)
+            tp, sp, _ = propagate_body(env_bodies, "Spacecraft", s_tf, tf_s, t_safe, step=1.0)
+            return min_miss_hermite(tp, sp, t_safe_fine[k_tf:], deb_1s_states[k_tf:])
 
         idx_45 = int(round(t_commit_fin / dt_b))
-        d_cut45_q, t_cut45_q = propagate_from_lvlh_state(t_commit_fin, r_b[idx_45], v_b[idx_45], bodies_q, deb_times, deb_states)
-        d_full60_q, t_full60_q = propagate_from_lvlh_state(t_burn, r_b[-1], v_b[-1], bodies_q, deb_times, deb_states)
-        deb_ta_f, deb_sa_f, _ = propagate_body(bodies_a, "Debris", deb_state0, t0, t_end, step=step)
-        d_cut45_a, _ = propagate_from_lvlh_state(t_commit_fin, r_b[idx_45], v_b[idx_45], bodies_a, deb_ta_f, deb_sa_f)
+        d_cut45_q, t_cut45_q = propagate_from_lvlh_state(t_commit_fin, r_b[idx_45], v_b[idx_45], bodies_q, deb_safe_f)
+        d_full60_q, t_full60_q = propagate_from_lvlh_state(t_burn, r_b[-1], v_b[-1], bodies_q, deb_safe_f)
+        d_cut45_a, _ = propagate_from_lvlh_state(t_commit_fin, r_b[idx_45], v_b[idx_45], bodies_a, deb_safe_a_1s)
 
         u_peak_N = SC_MASS * float(np.linalg.norm((2.0 / t_burn) * dv_tot_vec))
         dv_at_commit = float(np.linalg.norm(dv_tot_vec)) * (t_commit_fin / t_burn - math.sin(2.0 * math.pi * t_commit_fin / t_burn) / (2.0 * math.pi))
@@ -1094,11 +1118,12 @@ def main() -> None:
             "delta_pert_safe_cert_mps2": d_cert_f,
             "i_pert_from_tcommit_2855s_m": round(float(d_cert_f * unit_i_pert_1s[int(t_safe - t_commit_fin)]), 2),
             "worst_midburn_cutoff_margin_m": round(worst_cutoff_margin, 2),
+            "worst_midburn_cutoff_t0_apriori_margin_m": round(worst_cutoff_apriori, 2),
             "worst_midburn_cutoff_tf_s": worst_cutoff_tf,
             "worst_midburn_cutoff_epoch_s": round(worst_cutoff_t, 2),
             "cutoff_margins_sample": cutoff_margins_by_tf,
             "coupled_tube_self_consistent_quiet": bool(
-                r_tube_f <= r_box_f and v_tube_f <= v_box_f and worst_cutoff_margin > 0.0
+                r_tube_f <= r_box_f and v_tube_f <= v_box_f and worst_cutoff_margin > 0.0 and worst_cutoff_apriori > 0.0
             ),
             "tudat_cutoff_45s_quiet_min_miss_m": round(d_cut45_q, 2),
             "tudat_cutoff_45s_quiet_t_ca_s": round(t_cut45_q, 3),

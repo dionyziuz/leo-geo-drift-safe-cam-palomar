@@ -21,7 +21,7 @@ project:
     The four formalized theorems cover:
     (1) Bounty.target_1 (Theorem 2.1): unperturbed HCW coasting ODE solution conserving Jacobi energy
     and secular drift rate (n > 0), and exact variable-mass Tsiolkovsky propellant depletion,
-    monotonicity, and thrust-impulse ceiling (T >= 0, SatisfiesPerturbedHCW, ContinuousOn thrust norm);
+    monotonicity, and thrust-impulse ceiling (T >= 0, SatisfiesPerturbedHCW, ContinuousOn thrust norm on [0, T]);
     (2) Bounty.target_2 (Theorem 3.1): exact spectral-norm perturbed coasting deviation tube
     I_pert(n, delta_pert, t - t_f) = delta_pert * integral_0^(t-t_f) ||Phi_rv(s)||_2 ds (0 <= t_f <= T,
     IsCoastingFrom), post-commit passive drift-safety invariance under thruster failure t_f in [t_commit, T]
@@ -31,12 +31,12 @@ project:
     IsDualHJBCertificate, terminal bound V <= V_max_T for 0 < m_T <= m_0, IsFeasibleCAMTraj),
     explicit C^1 3D spectral-norm dual HJB subsolution family explicitDualHJB (T > 0, ||lam|| <= 1),
     trajectory-adaptive 3D certified Delta-v and Tsiolkovsky propellant lower bounds (R_KOZ >= 0,
-    T > 0, SatisfiesPerturbedHCW, ContinuousOn thrust norm, terminal InKOZSafe), and conditional
+    T > 0, SatisfiesPerturbedHCW, ContinuousOn thrust norm on [0, T], terminal InKOZSafe), and conditional
     550 km LEO kernel instantiation (n_eff = 0.00109640 rad/s, T = 2869.5 s, delta_pert = 1.92e-5 m/s^2,
     lamMax = 1, SatisfiesPerturbedHCW, ContinuousOn thrust norm on [0, T], unmaneuvered miss <= 45 m,
     terminal InKOZSafe at R_KOZ = 1000 m) certifying hcwDualDvLB > 0.072 m/s (external Python quadrature
-    evaluates the 45 m miss-boundary value to ~0.076604 m/s), Delta-v > 0.072 m/s, and gap
-    0.100747 - Delta-v < 0.029 m/s;
+    evaluates the 45 m miss-boundary value to ~0.076604 m/s), Delta-v > 0.072 m/s, and the arithmetic
+    suboptimality ceiling 0.100747 - Delta-v < 0.029 m/s (implied by 0.072 < hcwDualDvLB <= Delta-v);
     (4) Bounty.target_4 (Theorem 5.1): exact 1D directional dual HJB certificate and lower bound
     (T > 0, v_dir != 0, SatisfiesPerturbedHCW, ContinuousOn thrust norm on [0, T]), branch-independent
     2D encounter B-plane spectral-norm dual HJB family and certified Delta-v / Tsiolkovsky propellant
@@ -89,13 +89,13 @@ sources:
     type: "paper"
     relationship: "background"
     note: "Foundational rotating-frame linearized orbital equations and Jacobi integral."
-  - title: "Investigation of Outer Space by Means of Reaction Devices"
+  - title: "Investigation of Outer Space by Means of Reaction Devices (Nauchnoe Obozrenie, 1903)"
     authors:
       - "Konstantin E. Tsiolkovsky"
-    id: "https://en.wikipedia.org/wiki/Tsiolkovsky_rocket_equation"
+    id: "https://ntrs.nasa.gov/citations/19650016742"
     type: "paper"
     relationship: "independently-proves"
-    note: "Classical variable-mass rocket propellant depletion relation formalized in Bounty.target_1 Part 2."
+    note: "Classical variable-mass rocket propellant depletion relation formalized in Bounty.target_1 Part 2 (NASA TT F-243 English archival translation)."
   - title: "Terminal Guidance System for Satellite Rendezvous"
     authors:
       - "W. H. Clohessy"
@@ -137,6 +137,14 @@ sources:
     type: "paper"
     relationship: "background"
     note: "Analytical B-plane STM eigenproblem / singular-value formulation for impulsive circular-orbit LEO CAM, closely related to the unperturbed (delta_pert = 0) B-plane limit."
+  - title: "Low-Thrust Collision Avoidance in Circular Orbits"
+    authors:
+      - "Javier Hernando-Ayuso"
+      - "Claudio Bombardelli"
+    id: "https://doi.org/10.2514/1.G005547"
+    type: "paper"
+    relationship: "background"
+    note: "Continuous low-thrust extension of the analytical circular-orbit B-plane CAM formulation."
   - title: "Fast Algorithm for Fuel-Optimal Impulsive Control of Linear Systems with Time-Varying Cost"
     authors:
       - "Adam W. Koenig"
@@ -322,14 +330,15 @@ alignment:
         IsFeasibleCAMTraj;
         (2) for T > 0 and ||lam|| <= 1, explicitDualHJB (built from hcwSpecNorm, hcwSpecSup,
         hcwPertDriftIntegral) globally satisfies IsDualHJBCertificate;
-        (3) for R_KOZ >= 0, T > 0, SatisfiesPerturbedHCW, ContinuousOn thrust norm, and terminal
+        (3) for R_KOZ >= 0, T > 0, SatisfiesPerturbedHCW, ContinuousOn thrust norm on [0, T], and terminal
         InKOZSafe, hcwDualDvLB <= Delta-v and the corresponding Tsiolkovsky propellant lower bound hold;
         (4) conditional 550 km LEO instantiation with J2-adjusted n_eff = 109640/10^8 rad/s,
         T = 5739/2 s, complete quiet-solar r_max = 1100 m / v_max = 0.70 m/s envelope
         delta_pert = 192/10^7 m/s^2, K.lamMax = 1, SatisfiesPerturbedHCW, ContinuousOn thrust norm on
         [0, T], unmaneuvered miss <= 45 m, and terminal InKOZSafe at R_KOZ = 1000 m certifies
         hcwDualDvLB > 0.072 m/s (external Python quadrature evaluates the 45 m miss-boundary value to
-        ~0.076604 m/s), Delta-v > 0.072 m/s, and 0.100747 - Delta-v < 0.029 m/s.
+        ~0.076604 m/s), Delta-v > 0.072 m/s, and the arithmetic suboptimality ceiling
+        0.100747 - Delta-v < 0.029 m/s (implied by 0.072 < hcwDualDvLB <= Delta-v).
     - source: "Theorem 5.1 — Directional and 2D Encounter B-Plane Dual HJB Bounds and Dominance"
       lean: "Bounty.target_4"
       module: "Challenge"

@@ -31,16 +31,17 @@ Clohessy & Wiltshire 1960; `Bounty.target_1` Part 1), variable-mass Tsiolkovsky 
 (Tsiolkovsky 1903; `Bounty.target_1` Part 2), passive drift-safety concepts (Fehse 2003; Breger &
 How 2008), smooth HJB verification and convex duality (Vinter 1993; Fleming & Soner 2006;
 `Bounty.target_3` Part 1), and classical unperturbed linear reachable-set / B-plane singular-value
-limits (Bombardelli & Hernando-Ayuso 2015; Koenig & D'Amico 2018, arXiv:1804.06099), which are
-recovered in the unperturbed `δ_pert = 0` subcase of `Bounty.target_3` and `Bounty.target_4`.
-Beyond the unperturbed `δ_pert = 0` impulsive limit, this formalization extends to the `δ_pert > 0`
-variable-mass continuous finite-thrust regime and provides a machine-checked Lean 4 package uniting:
-(1) an exact spectral-norm perturbation integral coasting tube `I_pert(τ) = δ ∫₀^τ ‖Φ_rv(s)‖₂ ds`
-and post-commit passive drift-safety invariance theorem; (2) exact 3D spectral-norm, 1D directional,
-and 2D encounter B-plane spectral-norm `C¹` dual HJB subsolution families yielding branch-independent
-certified fuel lower bounds across differentiable finite-thrust trajectories within the `δ_pert`
-envelope (complementing numerical QCQP/Shor SDP relaxations in Vega et al. 2025, arXiv:2510.19058
-and CAM reviews in Pavanello et al. 2025, arXiv:2503.22555); and (3) a kernel-checked 550 km LEO
+limits (Bombardelli & Hernando-Ayuso 2015; Hernando-Ayuso & Bombardelli 2021; Koenig & D'Amico 2018,
+arXiv:1804.06099), which are recovered in the unperturbed `δ_pert = 0` subcase of `Bounty.target_3`
+and `Bounty.target_4`. Beyond the unperturbed `δ_pert = 0` impulsive limit, this formalization
+extends to the `δ_pert > 0` variable-mass continuous finite-thrust regime and provides a
+machine-checked Lean 4 package uniting: (1) an exact spectral-norm perturbation integral coasting
+tube `I_pert(τ) = δ ∫₀^τ ‖Φ_rv(s)‖₂ ds` and post-commit passive drift-safety invariance theorem;
+(2) exact 3D spectral-norm, 1D directional, and 2D encounter B-plane spectral-norm `C¹` dual HJB
+subsolution families yielding branch-independent certified fuel lower bounds across differentiable
+finite-thrust trajectories with continuous thrust norm on `[0, T]` within the `δ_pert` envelope
+(complementing numerical QCQP/Shor SDP relaxations in Vega et al. 2025, arXiv:2510.19058 and CAM
+reviews in Pavanello et al. 2025, arXiv:2503.22555); and (3) a kernel-checked 550 km LEO
 instantiation aligned with a live `tudatpy` J2 + SRP + exponential-drag benchmark. Wider literature
 priority for individual analytical estimates is unknown and not claimed.
 -/
@@ -201,10 +202,10 @@ noncomputable def hcwPertDriftIntegral (n δ τ : ℝ) : ℝ :=
 
 /-- `coast` is a valid zero-thrust coasting trajectory branching from `tr` at thruster failure
     instant `t_f ∈ [0, T]`. Because `SatisfiesPerturbedHCW p T coast` requires pointwise two-sided
-    `HasDerivAt` on `[0, T]`, `coast` is modeled as a smooth zero-thrust trajectory on `[0, T]`
-    matching `(tr.r t_f, tr.v t_f, tr.m t_f)` at `t_f` (equivalently, the smooth zero-thrust backward
-    extension of the post-failure coasting arc onto `[0, t_f)`), while only its values on `[t_f, T]`
-    are used for post-failure KOZ safety. -/
+    `HasDerivAt` on `[0, T]`, `coast` is a differentiable (`HasDerivAt`) trajectory on `[0, T]`
+    matching `(tr.r t_f, tr.v t_f, tr.m t_f)` at `t_f` with zero thrust on `[t_f, T]` (e.g., a
+    differentiable zero-thrust backward extension onto `[0, t_f)`), while only its values on
+    `[t_f, T]` are used for post-failure KOZ safety. -/
 def IsCoastingFrom (p : OrbitalParams) (T t_f : ℝ) (tr coast : RelTraj T) : Prop :=
   SatisfiesPerturbedHCW p T coast ∧
   coast.r t_f = tr.r t_f ∧
@@ -422,11 +423,12 @@ reference mean motion `n_eff = 0.00109640 rad/s`, `T = 2869.5 s`, and the comple
 (`F_10.7 = 70`, `r_max = 1100 m`, `v_max = 0.70 m/s`) perturbation envelope `δ_pert = 1.92e-5 m/s²`
 (enclosing combined differential J2 + J2 reference-orbit radius/frame mismatch, Coriolis mismatch,
 Lagrange radial 2-body remainder, conservative full-SC SRP, and conservative full-SC 550 km drag),
-`K.lamMax = 1`, `SatisfiesPerturbedHCW`, `ContinuousOn` thrust norm, unmaneuvered miss `≤ 45 m`,
+`K.lamMax = 1`, `SatisfiesPerturbedHCW`, `ContinuousOn` thrust norm on `[0, T]`, unmaneuvered miss `≤ 45 m`,
 and terminal `InKOZSafe` at `R_KOZ = 1000 m`: certifies `hcwDualDvLB > 0.072 m/s` (external Python
 quadrature evaluates the `45 m` miss-boundary value to `≈ 0.076604 m/s`; Lean certifies `> 0.072 m/s`
-for all `miss ≤ 45 m`), `Δv > 0.072 m/s`, and lower-bound gap `0.100747 - Δv < 0.029 m/s` relative
-to the external fixed-epoch `pygmo`+SLSQP retrograde constant. -/
+for all `miss ≤ 45 m`), `Δv > 0.072 m/s`, and the arithmetic suboptimality ceiling
+`0.100747 - Δv < 0.029 m/s` (implied by `0.072 < hcwDualDvLB ≤ Δv` relative to the external
+fixed-epoch `pygmo`+SLSQP retrograde constant). -/
 theorem target_3 :
     (∀ (p : OrbitalParams) (K : KOZMatrix) (R_KOZ T : ℝ) (r_deb : ℝ → Vec3)
         (r₀ v₀ : Vec3) (m₀ : ℝ) (r_T v_T : Vec3) (V : ℝ → Vec3 → Vec3 → ℝ → ℝ)
@@ -468,12 +470,12 @@ theorem target_3 :
 /-- **Theorem 5.1 (Directional and 2D Encounter B-Plane Spectral-Norm Dual-HJB Certificates and Dominance Over the 3D Isotropic Bound).**
 (1) For `T > 0` and any nonzero projection direction `v_dir ≠ vecZero`, `explicitDirDualHJB p T v_dir a_ref`
 globally satisfies `IsDualHJBCertificate`, and every `tr` satisfying `SatisfiesPerturbedHCW p T tr` with
-`ContinuousOn` thrust norm obeys the 1D directional fuel lower bound
+`ContinuousOn` thrust norm on `[0, T]` obeys the 1D directional fuel lower bound
 `(⟨v_dir, r(T) - r_coast_T⟩ - I_dir(n, v_dir, δ_pert, T)) / σ̄_dir(n, v_dir, T) ≤ Δv`.
 (2) For `T > 0`, any orthonormal encounter B-plane basis `(e₁, e₂)` (`‖e₁‖ = ‖e₂‖ = 1`, `⟨e₁, e₂⟩ = 0`),
 and any `(c₁, c₂)` with `c₁² + c₂² ≤ 1`: `explicitBPlaneDualHJB p T e₁ e₂ c₁ c₂ a_ref` globally satisfies
 `IsDualHJBCertificate`; moreover, for any `R_B ≥ 0` and any `tr` satisfying `SatisfiesPerturbedHCW p T tr`
-with `ContinuousOn` thrust norm and B-plane clearance `R_B ≤ bPlaneNorm e₁ e₂ (r(T) - r_deb(T))`, both
+with `ContinuousOn` thrust norm on `[0, T]` and B-plane clearance `R_B ≤ bPlaneNorm e₁ e₂ (r(T) - r_deb(T))`, both
 `hcwBPlaneDualDvLB ≤ Δv` and the corresponding Tsiolkovsky propellant lower bound hold across all
 360-degree B-plane encounter branches.
 (3) Dominance over the 3D isotropic spectral norm: for `n > 0`, `T > 0`, `δ ≥ 0`, and any orthonormal

@@ -53,8 +53,8 @@ Short-lead spacecraft collision avoidance maneuvers (CAM) in low-Earth orbit (LE
 
 \textbf{Operational Decision Improved.} A fast, formally verified lower bound and coasting tube directly improves three operational decisions in an automated conjunction-screening pipeline:
 (1) \emph{suboptimality certification without global nonconvex search}: comparing a local solver's candidate $\Delta v_{\mathrm{num}}$ against a certified lower bound $\Delta v_{\mathrm{LB}}$ immediately bounds the maximum possible fuel savings achievable by any alternative branch or continuous-thrust profile, telling operators when further global search is unnecessary;
-(2) \emph{infeasibility and maneuver-budget pruning}: if $\Delta v_{\mathrm{LB}}$ exceeds the available thruster budget on a short-lead window, no differentiable trajectory within the perturbation envelope can clear the KOZ; and
-(3) \emph{post-commit safety buffering}: inflating nominal clearance by the exact spectral-norm coasting tube $I_{\pert}$ prevents bare-boundary maneuvers from violating the KOZ under abrupt thruster cutoff or unexpected thermospheric drag spikes (demonstrated in Section~\ref{sec:unpinned}, where a bare $1000\text{ m}$ prograde burn drops to $988.25\text{ m}$ under a $10\times$ solar-flux jump while the $I_{\pert}$-buffered maneuver clears by $>240\text{ m}$).
+(2) \emph{infeasibility and maneuver-budget pruning}: if $\Delta v_{\mathrm{LB}}$ exceeds the available thruster budget on a short-lead window, no differentiable trajectory satisfying \nolinkurl{SatisfiesPerturbedHCW} with continuous $\norm{u(t)}$ on $[0, T]$ within the perturbation envelope can clear the KOZ; and
+(3) \emph{post-commit safety buffering}: inflating nominal clearance by the exact spectral-norm coasting tube $I_{\pert}$ prevents bare-boundary maneuvers from violating the KOZ under abrupt thruster cutoff or unexpected thermospheric drag spikes (demonstrated in Section~\ref{sec:unpinned}, where a bare $1000\text{ m}$ prograde burn drops to $988.25\text{ m}$ under a $10\times$ solar-flux jump while the $I_{\pert}$-buffered maneuvers clear by $>350\text{ m}$).
 
 \textbf{Contributions.} Relative to classical relative-motion control and modern numerical relaxation methods, this paper makes three focused contributions hosted at \url{https://github.com/dionyziuz/leo-geo-drift-safe-cam-palomar}:
 \begin{enumerate}
@@ -137,9 +137,10 @@ Writing $\Phi_{rv}(n, \tau) v = r_{\hcw}(n, 0, v, \tau)$ for the $3\times 3$ HCW
   \bar\sigma_{\mathrm{spec}}(n, T) &= \sup_{s \in [0, T]} \sigma_{\mathrm{spec}}(n, s), \qquad
   I_{\pert}(n, \delta, \tau) = \delta \int_0^\tau \sigma_{\mathrm{spec}}(n, s)\,ds.
 \end{align}
+For external velocity-tube closure in Section~\ref{sec:case_study}, we also note the $3\times 3$ HCW velocity-to-velocity STM block $\Phi_{vv}(n, \tau) = \partial v_{\hcw}/\partial v_0$, whose columns map $w \mapsto \bigl(\cos\theta\, w_0 + 2\sin\theta\, w_1,\; -2\sin\theta\, w_0 + (4\cos\theta - 3)w_1,\; \cos\theta\, w_2\bigr)^\top$ with $\theta = n\tau$.
 Whereas an exponential Gr\"onwall Lyapunov tube $\frac{\delta}{2n^2}(e^{2n\tau} - 1)$ explodes to $\approx 4308\text{ m}$ at half-orbit under our full quiet $J_2$+SRP+drag envelope ($\delta_{\pert} = 1.92\times 10^{-5}\text{ m/s}^2$, yielding a feedback loop gain $>2$ that precludes any self-consistent physical fixed point), $I_{\pert}(n, \delta, \tau)$ grows only quadratically ($\approx 192.0\text{ m}$ at half-orbit, $>22\times$ tighter) and yields a tight, exact coasting tube.
 
-A trajectory $\mathrm{coast}$ satisfies \nolinkurl{IsCoastingFrom} from $\mathrm{tr}$ at failure epoch $t_f \in [0, T]$ iff $\mathrm{coast}$ satisfies \nolinkurl{SatisfiesPerturbedHCW} on $[0, T]$ (modeled as the smooth zero-thrust backward extension of the post-failure coasting arc onto $[0, t_f)$ so two-sided \texttt{HasDerivAt} holds at $t_f$), matches $(\mathrm{tr}.r, \mathrm{tr}.v, \mathrm{tr}.m)$ at $t_f$, and has $\mathrm{coast}.u(t) = 0$ on $[t_f, T]$. The state $(r_f, v_f)$ satisfies the $I_{\pert}$-inflated drift barrier (\nolinkurl{SatisfiesDriftBarrier}) at $t_f$ iff
+A trajectory $\mathrm{coast}$ satisfies \nolinkurl{IsCoastingFrom} from $\mathrm{tr}$ at failure epoch $t_f \in [0, T]$ iff $\mathrm{coast}$ is a differentiable (\texttt{HasDerivAt}) trajectory satisfying \nolinkurl{SatisfiesPerturbedHCW} on $[0, T]$ (e.g., a differentiable zero-thrust backward extension of the post-failure coasting arc onto $[0, t_f)$ so two-sided \texttt{HasDerivAt} holds at $t_f$), matches $(\mathrm{tr}.r, \mathrm{tr}.v, \mathrm{tr}.m)$ at $t_f$, and has $\mathrm{coast}.u(t) = 0$ on $[t_f, T]$. The state $(r_f, v_f)$ satisfies the $I_{\pert}$-inflated drift barrier (\nolinkurl{SatisfiesDriftBarrier}) at $t_f$ iff
 \begin{equation}\label{eq:drift_barrier}
   R_{\koz} + \sqrt{\lambda_{\max}}\, I_{\pert}(n, \delta_{\pert}, t - t_f)
   \le d_K\bigl(r_{\hcw}(n, r_f, v_f, t - t_f),\, r_{\mathrm{deb}}(t)\bigr)
@@ -188,7 +189,7 @@ Formalized as \texttt{Bounty.target\_3}:
   \[
     \Delta v_{\mathrm{LB}}^{3\mathrm{D}} \le \Delta v \qquad\text{and}\qquad m(0)\bigl(1 - \exp(-\Delta v_{\mathrm{LB}}^{3\mathrm{D}}/v_e)\bigr) \le m(0) - m(T).
   \]
-  \item (Conditional 550~km LEO kernel instantiation) Let $T = 5739/2 = 2869.5\text{ s}$, $J_2$-adjusted effective mean motion $p.n = 109640/10^8 = 0.00109640\text{ rad/s}$, complete quiet-solar $r_{\max}=1100\text{ m}$ perturbation envelope $p.\delta_{\pert} = 192/10^7 = 1.92\times 10^{-5}\text{ m/s}^2$, $K.\lambda_{\max} = 1$, and let $\mathrm{tr}$ satisfy \nolinkurl{SatisfiesPerturbedHCW} with continuous $\norm{u(t)}$, unmaneuvered miss $d_K(r_{\mathrm{coast},T}, r_{\mathrm{deb}}(T)) \le 45\text{ m}$, and terminal \texttt{InKOZSafe} at $R_{\koz} = 1000\text{ m}$. Then relative to the fixed-epoch retrograde constant $\Delta v_{\mathrm{ret}} = 100747/10^6\text{ m/s}$:
+  \item (Conditional 550~km LEO kernel instantiation) Let $T = 5739/2 = 2869.5\text{ s}$, $J_2$-adjusted effective mean motion $p.n = 109640/10^8 = 0.00109640\text{ rad/s}$, complete quiet-solar $r_{\max}=1100\text{ m}$ perturbation envelope $p.\delta_{\pert} = 192/10^7 = 1.92\times 10^{-5}\text{ m/s}^2$, $K.\lambda_{\max} = 1$, and let $\mathrm{tr}$ satisfy \nolinkurl{SatisfiesPerturbedHCW} with continuous $\norm{u(t)}$ on $[0, T]$, unmaneuvered miss $d_K(r_{\mathrm{coast},T}, r_{\mathrm{deb}}(T)) \le 45\text{ m}$, and terminal \texttt{InKOZSafe} at $R_{\koz} = 1000\text{ m}$. Then relative to the fixed-epoch retrograde constant $\Delta v_{\mathrm{ret}} = 100747/10^6\text{ m/s}$:
   \[
     0.072 < \Delta v_{\mathrm{LB}}^{3\mathrm{D}}, \qquad 0.072 < \Delta v, \qquad \Delta v_{\mathrm{ret}} - \Delta v < 0.029.
   \]
@@ -227,12 +228,12 @@ where $\bar\sigma_B(n, e_1, e_2, T) = \sup_{s \in [0, T]}\sigma_B(n, e_1, e_2, s
 \begin{theorem}[Directional \& 2D Encounter B-Plane Dual HJB Bounds and Dominance]\label{thm:bplane}
 Formalized as \texttt{Bounty.target\_4}:
 \begin{enumerate}
-  \item (1D directional bound) For all $p$, $K$, $R_{\koz}$, $T > 0$, $r_{\mathrm{deb}}$, $v_{\mathrm{dir}} \neq 0$, and $a_{\mathrm{ref}} \in \R$: $V_{\mathrm{dir}}$ globally satisfies \nolinkurl{IsDualHJBCertificate}, and every $\mathrm{tr}$ obeying \nolinkurl{SatisfiesPerturbedHCW} with continuous $\norm{u(t)}$ satisfies
+  \item (1D directional bound) For all $p$, $K$, $R_{\koz}$, $T > 0$, $r_{\mathrm{deb}}$, $v_{\mathrm{dir}} \neq 0$, and $a_{\mathrm{ref}} \in \R$: $V_{\mathrm{dir}}$ globally satisfies \nolinkurl{IsDualHJBCertificate}, and every $\mathrm{tr}$ obeying \nolinkurl{SatisfiesPerturbedHCW} with continuous $\norm{u(t)}$ on $[0, T]$ satisfies
   \[
     \frac{\langle v_{\mathrm{dir}},\, r(T) - r_{\mathrm{coast},T} \rangle - I_{\mathrm{dir}}(n, v_{\mathrm{dir}}, \delta_{\pert}, T)}{\bar\sigma_{\mathrm{dir}}(n, v_{\mathrm{dir}}, T)}
     \le \int_0^T \frac{\norm{u(t)}}{m(t)}\,dt.
   \]
-  \item (Branch-independent 2D B-plane bound) For all $p$, $K$, $R_{\koz}$, $T > 0$, $r_{\mathrm{deb}}$, and any orthonormal $(e_1, e_2)$ ($\norm{e_1} = \norm{e_2} = 1$, $\langle e_1, e_2 \rangle = 0$): for every $c_1^2 + c_2^2 \le 1$ and $a_{\mathrm{ref}} \in \R$, $V_B$ satisfies \nolinkurl{IsDualHJBCertificate}; and for every $R_B \ge 0$ and $\mathrm{tr}$ obeying \nolinkurl{SatisfiesPerturbedHCW} with continuous $\norm{u(t)}$ and fixed-epoch B-plane clearance $R_B \le \norm{r(T) - r_{\mathrm{deb}}(T)}_B$,
+  \item (Branch-independent 2D B-plane bound) For all $p$, $K$, $R_{\koz}$, $T > 0$, $r_{\mathrm{deb}}$, and any orthonormal $(e_1, e_2)$ ($\norm{e_1} = \norm{e_2} = 1$, $\langle e_1, e_2 \rangle = 0$): for every $c_1^2 + c_2^2 \le 1$ and $a_{\mathrm{ref}} \in \R$, $V_B$ satisfies \nolinkurl{IsDualHJBCertificate}; and for every $R_B \ge 0$ and $\mathrm{tr}$ obeying \nolinkurl{SatisfiesPerturbedHCW} with continuous $\norm{u(t)}$ on $[0, T]$ and fixed-epoch B-plane clearance $R_B \le \norm{r(T) - r_{\mathrm{deb}}(T)}_B$,
   \[
     \Delta v_{\mathrm{LB}}^{B} \le \Delta v \qquad\text{and}\qquad m(0)\bigl(1 - \exp(-\Delta v_{\mathrm{LB}}^{B}/v_e)\bigr) \le m(0) - m(T).
   \]
@@ -245,7 +246,7 @@ For Part~(1), strict positivity $\bar\sigma_{\mathrm{dir}} > 0$ follows from inv
 \end{proof}
 
 \begin{remark}[Rectilinear Encounter Bridge and Velocity-Tilt Margin $\epsilon_B$]\label{rem:bplane_bridge}
-Theorem~\ref{thm:bplane}(2) certifies any trajectory satisfying fixed-epoch B-plane clearance $R_B \le \norm{r(T) - r_{\mathrm{deb}}(T)}_B$ at nominal TCA $T$. Relating all-time 3D KOZ avoidance ($\min_{t \in [0, T_{\mathrm{win}}]} \norm{r(t) - r_{\mathrm{deb}}(t)} \ge R_{\koz}$ with $T_{\mathrm{win}} > T$) to $R_B = R_{\koz}$ relies on the high-speed rectilinear constant-$v_{\mathrm{rel}}$ encounter approximation: maneuver-induced terminal velocity perturbation $\Delta v(T) = \Phi_{vv}(T)\Delta v_0$ slightly rotates the post-maneuver relative velocity away from the nominal B-plane normal $u_{\mathrm{rel}}$, producing a small sub-meter fixed-$T$ B-plane deficit (at most $-0.26\text{ m}$ at $\psi = 150^\circ$ in 550~km LEO). Subtracting a conservative velocity-tilt margin $\epsilon_B = 0.5\text{ m}$ ($R_B = R_{\koz} - \epsilon_B = 999.5\text{ m}$) ensures every optimal 3D-safe encounter across all 16 benchmark cases literally satisfies $R_B \le \norm{r(T) - r_{\mathrm{deb}}(T)}_B$ in \texttt{tudatpy} (verified $\ge 999.958\text{ m}$ on all 16 cases), while shifting $\Delta v_{\mathrm{LB}}^{B}$ by $< 1.2\times 10^{-4}\text{ m/s}$ ($<0.07\%$).
+Theorem~\ref{thm:bplane}(2) certifies any trajectory satisfying fixed-epoch B-plane clearance $R_B \le \norm{r(T) - r_{\mathrm{deb}}(T)}_B$ at nominal TCA $T$. Relating all-time 3D KOZ avoidance ($\min_{t \in [0, T_{\mathrm{win}}]} \norm{r(t) - r_{\mathrm{deb}}(t)} \ge R_{\koz}$ with $T_{\mathrm{win}} > T$) to $R_B = R_{\koz}$ relies on the high-speed rectilinear constant-$v_{\mathrm{rel}}$ encounter approximation: maneuver-induced terminal velocity perturbation $\Delta v(T) = \Phi_{vv}(T)\Delta v_0$ slightly rotates the post-maneuver relative velocity away from the nominal B-plane normal $u_{\mathrm{rel}}$, producing a small sub-meter fixed-$T$ B-plane deficit (at most $-0.26\text{ m}$ at $\psi = 150^\circ$ in 550~km LEO). Subtracting a conservative velocity-tilt margin $\epsilon_B = 0.5\text{ m}$ ($R_B = R_{\koz} - \epsilon_B = 999.5\text{ m}$) ensures every optimal 3D-safe encounter across all 16 benchmark cases literally satisfies $R_B \le \norm{r(T) - r_{\mathrm{deb}}(T)}_B$ in \texttt{tudatpy} (verified $\ge 999.958\text{ m}$ on all 16 cases), shifting $\Delta v_{\mathrm{LB}}^{B}$ by $< 2.0\times 10^{-4}\text{ m/s}$ ($\le 0.44\%$ across all positive rows of Table~\ref{tab:sweep}; for ultra-grazing co-orbital angles $\psi \lesssim 4^\circ$, the 3D isotropic bound is used directly).
 \end{remark}
 
 \section{550~km Starlink-Altitude \texorpdfstring{\texttt{tudatpy}}{tudatpy} Benchmark with Active Drag}\label{sec:case_study}
@@ -263,11 +264,13 @@ Let $Q(t) \in \mathrm{SO}(3)$ map inertial vectors into the osculating LVLH fram
   A_{\mathrm{full}}(t) = A_{\mathrm{ref}}(t) + G_{J_2}(t), \qquad
   B_{\mathrm{full}}(t) = -2[\boldsymbol{\omega}]_\times,
 \]
-compared against the constant HCW matrices $A_{\hcw}(n) = \mathrm{diag}(3n^2, 0, -n^2)$ and $B_{\hcw}(n) = -2[n e_z]_\times$. Evaluating their exact spectral-norm discrepancies on $[0, T]$ at $r_{\max} = 1100\text{ m}$ and $v_{\max} = 0.70\text{ m/s}$ (strictly enclosing both converged baseline arcs: $1004.1\text{ m} / 0.670\text{ m/s}$ retrograde and $1036.3\text{ m} / 0.690\text{ m/s}$ prograde), together with the exact Lagrange radial 2-body remainder $3\mu r_{\max}^2 / (r_{\min} - r_{\max})^4$ and conservative full-spacecraft SRP ($C_r A_{\mathrm{sc}} P_\odot / m_{\mathrm{sc}}$, covering Earth shadow-boundary splits consistently with conservative full-SC drag), gives Table~\ref{tab:budget}. Replacing $n_{\mathrm{kep}}$ with $n_{\mathrm{eff}}$ cuts the combined position+Coriolis reference mismatch nearly in half (total quiet budget $3.275\times 10^{-5} \to 1.9145\times 10^{-5} \le 1.92\times 10^{-5}\text{ m/s}^2$; active solar $2.3065\times 10^{-5} \le 2.31\times 10^{-5}\text{ m/s}^2$) and cuts actual measured osculating-LVLH residuals on the baseline arcs from $4.47\times 10^{-6}$ to $3.59\times 10^{-6}\text{ m/s}^2$ retrograde ($18.7\%$ of $\delta_{\pert}$) and $4.68\times 10^{-6}$ to $3.45\times 10^{-6}\text{ m/s}^2$ prograde.
+compared against the constant HCW matrices $A_{\hcw}(n) = \mathrm{diag}(3n^2, 0, -n^2)$ and $B_{\hcw}(n) = -2[n e_z]_\times$. Evaluating their exact spectral-norm discrepancies on $[0, T]$ at $r_{\max} = 1100\text{ m}$ and $v_{\max} = 0.70\text{ m/s}$ (strictly enclosing both converged baseline arcs: $1004.1\text{ m} / 0.670\text{ m/s}$ retrograde and $1036.3\text{ m} / 0.690\text{ m/s}$ prograde), together with the exact Lagrange radial 2-body remainder $3\mu r_{\max}^2 / (r_{\min} - r_{\max})^4$ and conservative full-spacecraft SRP including Earth's J2000 Jan~1 perihelion factor $(1/0.983)^2 C_r A_{\mathrm{sc}} P_\odot / m_{\mathrm{sc}} = 2.178\times 10^{-7}\text{ m/s}^2$ (strictly exceeding measured \texttt{tudatpy} $2.167\times 10^{-7}\text{ m/s}^2$ and covering shadow-boundary splits consistently with conservative full-SC drag), gives Table~\ref{tab:budget}. Replacing $n_{\mathrm{kep}}$ with $n_{\mathrm{eff}}$ cuts the combined position+Coriolis reference mismatch nearly in half (total quiet budget $3.276\times 10^{-5} \to 1.9153\times 10^{-5} \le 1.92\times 10^{-5}\text{ m/s}^2$; active solar $2.3073\times 10^{-5} \le 2.31\times 10^{-5}\text{ m/s}^2$) and cuts actual measured osculating-LVLH residuals on the baseline arcs from $4.47\times 10^{-6}$ to $3.59\times 10^{-6}\text{ m/s}^2$ retrograde ($18.7\%$ of $\delta_{\pert}$) and $4.68\times 10^{-6}$ to $3.45\times 10^{-6}\text{ m/s}^2$ prograde.
+
+\textbf{Non-Circular $\Delta v \le L$ Bootstrap Closure:} To certify $\Delta v \ge L$ globally over \emph{all} competing differentiable trajectories (not merely those staying inside the a-posteriori $(1100\text{ m}, 0.70\text{ m/s})$ box), observe that any trajectory with $\Delta v > L$ satisfies $\Delta v \ge L$ trivially, whereas any trajectory with $\Delta v \le L$ remains inside the reachable box $(r_{\mathrm{boot}}, v_{\mathrm{boot}}) = (\bar\sigma_{\mathrm{spec}} L + I_{\pert}(T),\; 7 L + I_v(T))$ (since $\sup_{[0, T]}\norm{\Phi_{vv}}_2 = 7.0$ and $I_v(T) = \delta_{\pert}\int_0^T\norm{\Phi_{vv}}_2\,ds$). Solving this external analytical fixed point at half-orbit with the exact Table~\ref{tab:budget} operators closes at $(955.0\text{ m}, 0.748\text{ m/s})$ with $\delta_{\pert}^{\mathrm{boot}} = 1.711\times 10^{-5} < 1.92\times 10^{-5}\text{ m/s}^2$---strictly \emph{tighter} than Lean's certified quiet ceiling $192/10^7$ (preserving Theorem~\ref{thm:dual_hjb}(4)'s $>0.072\text{ m/s}$ bound without circularity). In Table~\ref{tab:sweep}, each row's $(r_{\mathrm{box}}, v_{\mathrm{box}})$ certifies competing trajectories remaining within that row's declared box.
 
 \begin{table}[ht]
 \centering
-\caption{Complete 550~km LEO perturbation budget ($r_{\max} = 1100\text{ m}$, $v_{\max} = 0.70\text{ m/s}$) comparing Keplerian $n_{\mathrm{kep}}$ vs.\ $J_2$-adjusted $n_{\mathrm{eff}} = 0.00109640\text{ rad/s}$ with consistent conservative full-SC SRP and drag (Python / \texttt{tudatpy} evaluation).}
+\caption{Complete 550~km LEO perturbation budget ($r_{\max} = 1100\text{ m}$, $v_{\max} = 0.70\text{ m/s}$) comparing Keplerian $n_{\mathrm{kep}}$ vs.\ $J_2$-adjusted $n_{\mathrm{eff}} = 0.00109640\text{ rad/s}$ with consistent conservative full-SC perihelion SRP and drag (Python / \texttt{tudatpy} evaluation).}
 \label{tab:budget}
 \scriptsize
 \setlength{\tabcolsep}{3.5pt}
@@ -280,10 +283,10 @@ Reference-orbit $J_2$ radius \& frame $\norm{A_{\mathrm{ref}} - A_{\hcw}}_2 r_{\
 \textbf{Combined position operator} $\norm{A_{\mathrm{full}} - A_{\hcw}}_2 r_{\max}$ & $2.692\times 10^{-5}$ & $1.552\times 10^{-5}$ & $1.552\times 10^{-5}$ \\
 Coriolis frame mismatch $\norm{B_{\mathrm{full}} - B_{\hcw}}_2 v_{\max}$ & $4.554\times 10^{-6}$ & $2.347\times 10^{-6}$ & $2.347\times 10^{-6}$ \\
 Lagrange radial 2-body remainder $3\mu r_{\max}^2 / (r_{\min} - r_{\max})^4$ & $6.322\times 10^{-7}$ & $6.322\times 10^{-7}$ & $6.322\times 10^{-7}$ \\
-Conservative full-SC SRP $C_r A_{\mathrm{sc}} P_\odot / m_{\mathrm{sc}}$ (incl.\ eclipse split) & $2.105\times 10^{-7}$ & $2.105\times 10^{-7}$ & $2.105\times 10^{-7}$ \\
+Conservative full-SC SRP $(1/0.983)^2 C_r A_{\mathrm{sc}} P_\odot / m_{\mathrm{sc}}$ & $2.178\times 10^{-7}$ & $2.178\times 10^{-7}$ & $2.178\times 10^{-7}$ \\
 Conservative full-SC 550~km drag ($\rho_{\max}$ at $r_{\min} - r_{\max}$) & $4.355\times 10^{-7}$ & $4.355\times 10^{-7}$ & $4.355\times 10^{-6}$ \\
 \midrule
-\textbf{Total exact / certified $\delta_{\pert}$ ($\text{m/s}^2$)} & $3.275\times 10^{-5}$ & $1.915 / \mathbf{1.92\times 10^{-5}}$ & $2.307 / \mathbf{2.31\times 10^{-5}}$ \\
+\textbf{Total exact / certified $\delta_{\pert}$ ($\text{m/s}^2$)} & $3.276\times 10^{-5}$ & $1.915 / \mathbf{1.92\times 10^{-5}}$ & $2.307 / \mathbf{2.31\times 10^{-5}}$ \\
 Measured baseline max LVLH residual (retro / pro) & $4.47 / 4.68\times 10^{-6}$ & $3.59 / 3.45\times 10^{-6}$ & $3.60\times 10^{-6}$ (retro) \\
 \bottomrule
 \end{tabular}
@@ -310,12 +313,12 @@ Fixed-$t_0$ retrograde ($t_{\mathrm{CA}}=2869.438\text{ s}$) & $0.100747\text{ m
 3D certified $\Delta v_{\mathrm{LB}}^{3\mathrm{D}}$ (quiet $1.92\times 10^{-5}$) & $> 0.072\text{ m/s}$ (gap $< 0.029$) & $>71.4\%$ & \textbf{Lean~4 kernel} (\texttt{target\_3}) \\
 Python 3D $\Delta v_{\mathrm{LB}}^{3\mathrm{D}}$ (quiet / active) & $0.076604 / 0.072689\text{ m/s}$ & $76.0 / 72.2\%$ & Python / Eq.~\eqref{eq:dual_dv_lb} \\
 Python 2D B-plane $\Delta v_{\mathrm{LB}}^{B}$ (quiet / active) & $0.078495 / 0.074559\text{ m/s}$ & $77.9 / 74.0\%$ & Python / Eq.~\eqref{eq:bplane_lb} \\
-Unperturbed HCW / Koenig--D'Amico ($\delta=0$) & $0.095877$ (3D) / $0.097869$ (B) & $95.2 / 97.1\%$ & Python / $\delta_{\pert}=0$ limit \\
+Unperturbed 3D (Koenig) / B-plane (Bombardelli) & $0.095877$ / $0.097869\text{ m/s}$ & $95.2 / 97.1\%$ & Python / $\delta_{\pert}=0$ limit \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\textbf{Fixed-Epoch vs.\ Free-Epoch Impulse Timing.} Table~\ref{tab:free_epoch} compares burning at fixed $t_b = 0$ against optimizing the burn epoch $t_b \in [0, 0.5 T]$ across four lead times. For $0.50$ and $0.75$ orbits, $\sigma_{\mathrm{spec}}(\tau)$ is strictly increasing so burning immediately at $t_b = 0$ is optimal. At $1.00$ orbit, however, $\sigma_{\mathrm{spec}}(\tau)$ peaks near $0.879$ orbits (Figure~\ref{fig:sensitivity_tube}) before dipping at $1.00$ orbit; under $J_2$ and the $45\text{ m}$ radial offset, delaying the burn to $t_b = 803.5\text{ s}$ ($0.860$ orbits remaining) switches from prograde to retrograde and saves $2.64\%$ ($0.057992$ vs.\ $0.059564\text{ m/s}$). Because our dual HJB bounds divide by the \emph{running supremum} $\bar\sigma_{\mathrm{spec}}(n, T) = \sup_{s \in [0, T]}\sigma_{\mathrm{spec}}(n, s)$, they automatically remain valid lower bounds across all free-epoch single-impulse, multi-impulse, and continuous-thrust schedules on $[0, T]$.
+\textbf{Fixed-Epoch vs.\ Free-Epoch Impulse Timing.} Table~\ref{tab:free_epoch} compares burning at fixed $t_b = 0$ against optimizing the burn epoch $t_b \in [0, 0.5 T]$ across four lead times. For $0.50$ and $0.75$ orbits, $\sigma_{\mathrm{spec}}(\tau)$ is strictly increasing so burning immediately at $t_b = 0$ is optimal. At $1.00$ orbit, however, $\sigma_{\mathrm{spec}}(\tau)$ peaks near $0.879$ orbits (Figure~\ref{fig:sensitivity_tube}) before dipping at $1.00$ orbit; under $J_2$ and the $45\text{ m}$ radial offset, delaying the burn to $t_b = 803.5\text{ s}$ ($0.860$ orbits remaining) switches from prograde to retrograde and saves $2.64\%$ ($0.057992$ vs.\ $0.059564\text{ m/s}$). Because our dual HJB bounds divide by the \emph{running supremum} $\bar\sigma_{\mathrm{spec}}(n, T) = \sup_{s \in [0, T]}\sigma_{\mathrm{spec}}(n, s)$, they automatically remain valid lower bounds across all differentiable trajectories with continuous thrust norm on $[0, T]$ (and, in the smooth short-burn limit $\Delta t \to 0^+$ of Remark~\ref{rem:scope}, across free-epoch single-impulse and multi-impulse schedules).
 
 \begin{table}[ht]
 \centering
@@ -337,36 +340,36 @@ $1.25$ & $0.056344$ & retrograde & $0.056344$ & $0.0\text{ s}$ ($1.250$ orb) & $
 
 \subsection{Coupled Tube-Enclosing \texorpdfstring{$I_{\pert}$}{I\_pert} Drift-Safety (Post-Burn \& Mid-Burn Cutoff)}\label{sec:drift_demo}
 
-For a truly non-circular \emph{a priori} bootstrap closure under Theorem~\ref{thm:drift_safety}, the perturbation envelope box $(r_{\mathrm{box}}, v_{\mathrm{box}})$ must enclose not only the nominal arc $(r_{\mathrm{nom}}, v_{\mathrm{nom}})$, but the \emph{entire $I_{\pert}$-inflated worst-case perturbed coasting tube} in both position and velocity:
+For an external non-circular \emph{a priori} bootstrap closure feeding Theorem~\ref{thm:drift_safety}, the perturbation envelope box $(r_{\mathrm{box}}, v_{\mathrm{box}})$ must strictly enclose not only the nominal arc $(r_{\mathrm{nom}}, v_{\mathrm{nom}})$, but the \emph{entire perturbed position-and-velocity tube} across all candidate cutoff branches $t_f$:
 \[
-  r_{\mathrm{box}} \ge \max_{t \in [0, T_{\mathrm{safe}}]}\bigl(\norm{r_{\mathrm{nom}}(t)} + I_{\pert}(n_{\mathrm{eff}}, \delta_{\pert}^{\mathrm{safe}}, t)\bigr), \qquad
-  v_{\mathrm{box}} \ge \max_{t \in [0, T_{\mathrm{safe}}]}\bigl(\norm{v_{\mathrm{nom}}(t)} + I_v(n_{\mathrm{eff}}, \delta_{\pert}^{\mathrm{safe}}, t)\bigr),
+  r_{\mathrm{box}} > \max_{t \in [0, T_{\mathrm{safe}}]}\bigl(\norm{r_{\mathrm{nom}}(t)} + I_{\pert}(n_{\mathrm{eff}}, \delta_{\pert}^{\mathrm{safe}}, t)\bigr), \qquad
+  v_{\mathrm{box}} > \max_{t \in [0, T_{\mathrm{safe}}]}\bigl(\norm{v_{\mathrm{nom}}(t)} + I_v(n_{\mathrm{eff}}, \delta_{\pert}^{\mathrm{safe}}, t)\bigr),
 \]
-where $I_v(\tau) = \delta_{\pert}^{\mathrm{safe}}\int_0^\tau \norm{\Phi_{vv}(n_{\mathrm{eff}}, s)}_2\,ds$ bounds the worst-case perturbed velocity deviation. Because replacing Gr\"onwall's tube ($\approx 7389\text{ m}$ at $T_{\mathrm{safe}} = 2900\text{ s}$) with Theorem~\ref{thm:drift_safety}'s exact $I_{\pert}$ drops the half-orbit perturbation loop gain from $>2.0$ to $\approx 0.18 < 1$, this coupled tube fixed point converges rapidly and admits strictly positive drift-barrier margins extending through and past the prograde closest approach ($t_{\mathrm{CA,pro}} = 2869.59\text{ s} < T_{\mathrm{safe}} = 2900.0\text{ s}$).
+where $I_v(\tau) = \delta_{\pert}^{\mathrm{safe}}\int_0^\tau \norm{\Phi_{vv}(n_{\mathrm{eff}}, s)}_2\,ds$ bounds the worst-case perturbed velocity deviation by Duhamel's formula. By continuity, if a nonlinear solution ever exited $(r_{\mathrm{box}}, v_{\mathrm{box}})$ on $[0, T_{\mathrm{safe}}]$, there would exist a first exit time $t^* \in (0, T_{\mathrm{safe}}]$ on which $\norm{d_{\pert}} \le \delta_{\pert}^{\mathrm{safe}}$ holds throughout $[0, t^*]$, contradicting strict interior containment at $t^*$. (We note transparently that $I_v$ and this exit-time bootstrap are external analytical/Python closure arguments, whereas Lean~4 formalizes the position tube $I_{\pert}$ and \nolinkurl{SatisfiesDriftBarrier} conditional on \nolinkurl{SatisfiesPerturbedHCW}.) Because replacing Gr\"onwall's tube ($\approx 7389\text{ m}$ at $T_{\mathrm{safe}} = 2900\text{ s}$) with Theorem~\ref{thm:drift_safety}'s exact $I_{\pert}$ drops the half-orbit perturbation loop gain from $>2.0$ to $\approx 0.18 < 1$, this coupled tube fixed point converges rapidly and admits strictly positive drift-barrier margins extending through and past the prograde closest approach ($t_{\mathrm{CA,pro}} = 2869.59\text{ s} < T_{\mathrm{safe}} = 2900.0\text{ s}$).
 
-Table~\ref{tab:drift_demo} verifies two distinct regimes (each checked at $0.002\text{ s}$ cubic-Hermite resolution across $[2867, 2872]\text{ s}$ and $1\text{ s}$ across $[t_{\mathrm{commit}}, 2900]\text{ s}$):
+Table~\ref{tab:drift_demo} verifies two distinct regimes (each checked at $0.002\text{ s}$ cubic-Hermite resolution across $[2867, 2872]\text{ s}$ and $1\text{ s}$ across $[t_{\mathrm{commit}}, 2900]\text{ s}$), explicitly reporting both the \emph{state-conditioned} margin at the realized state $\mathrm{tr}(t_f)$ (using $I_{\pert}(t - t_f)$) and the stricter \emph{$t=0$ a-priori} margin accounting for worst-case $[0, t_{\mathrm{commit}}]$ pre-cutoff perturbation leakage (using $I_{\pert}(t)$ from $t = 0$):
 (i) \emph{Post-burn coasting} ($1.36\times$ baseline impulse, $t_{\mathrm{commit}} = 10.0\text{ s}$), where thrust has completed prior to $t_{\mathrm{commit}}$, certifying coasting robustness across all $\delta_{\pert}^{\mathrm{safe}}$-saturated perturbations ($I_{\pert}(2900\text{ s}) = 317.4 / 326.7\text{ m}$ vs.\ $I_{\pert}(2890\text{ s}) = 314.3 / 323.5\text{ m}$ from $t_{\mathrm{commit}}$; actual \texttt{tudatpy} deviation $\max\norm{r_{\mathrm{tudat}} - r_{\hcw}} \le 1.40\text{ m}$); and
-(ii) \emph{Genuine finite-duration smooth burn with mid-burn thruster cutoff} ($T_{\mathrm{burn}} = 60.0\text{ s}$, raised-cosine thrust $u(t) = u_{\mathrm{peak}}\sin^2(\pi t/T_{\mathrm{burn}})$ with $u_{\mathrm{peak}} = 1.31 / 1.35\text{ N}$, $1.50\times$ total $\Delta v$, and $t_{\mathrm{commit}} = 45.0\text{ s} < T_{\mathrm{burn}}$ where $90.9\%$ of impulse is delivered). Sweeping every mid-burn cutoff epoch $t_f \in [45, 60]\text{ s}$ and post-burn epoch $[60, 2900]\text{ s}$ confirms that the worst-case cutoff occurs at $t_f = 45.0\text{ s}$ with strictly positive margins ($+14.70\text{ m}$ retrograde, $+14.42\text{ m}$ prograde past nominal TCA), rising to $+149.40 / +153.45\text{ m}$ at $t_f = 60\text{ s}$ (Figure~\ref{fig:bplane_sharpness}b); full $60\text{ s}$ burns clear by $1437.45\text{ m}$ / $1505.85\text{ m}$ in \texttt{tudatpy}.
+(ii) \emph{Genuine finite-duration smooth burn with mid-burn thruster cutoff} ($T_{\mathrm{burn}} = 60.0\text{ s}$, raised-cosine thrust $u(t) = u_{\mathrm{peak}}\sin^2(\pi t/T_{\mathrm{burn}})$ with $u_{\mathrm{peak}} = 1.35 / 1.40\text{ N}$, $1.55\times$ total $\Delta v$, and $t_{\mathrm{commit}} = 45.0\text{ s} < T_{\mathrm{burn}}$ where $90.9\%$ of impulse is delivered; the box maximum over all cutoff branches $t_f \in [45, 60]\text{ s}$ is dominated by the full $60\text{ s}$ burn). Sweeping every mid-burn cutoff epoch $t_f \in [45, 60]\text{ s}$ and post-burn epoch $[60, 2900]\text{ s}$ confirms that the worst-case cutoff occurs at $t_f = 45.0\text{ s}$ with strictly positive margins both state-conditioned ($+47.11\text{ m}$ retrograde, $+46.34\text{ m}$ prograde past nominal TCA) and $t=0$ a-priori ($+31.81\text{ m}$ / $+30.47\text{ m}$), rising to $+186.31 / +190.05\text{ m}$ at $t_f = 60\text{ s}$ (Figure~\ref{fig:bplane_sharpness}b). Propagated on an exact matching $1.0\text{ s}$ \texttt{tudatpy} grid, the $45\text{ s}$ mid-burn cutoffs clear by $1378.8\text{ m}$ / $1390.4\text{ m}$ (tracking HCW within $1.0\text{ m}$) and full $60\text{ s}$ burns clear by $1513.07\text{ m}$ / $1529.05\text{ m}$.
 
 \begin{table}[ht]
 \centering
-\caption{Coupled tube-enclosing $I_{\pert}$ post-commit drift-safety fixed points ($T_{\mathrm{safe}} = 2900.0\text{ s}$): post-burn coasting ($t_{\mathrm{commit}}=10\text{ s}$) and smooth $60\text{ s}$ finite burn with mid-burn cutoff ($t_{\mathrm{commit}}=45\text{ s}$).}
+\caption{Coupled tube-enclosing $I_{\pert}$ post-commit drift-safety fixed points ($T_{\mathrm{safe}} = 2900.0\text{ s}$, quiet solar): post-burn coasting ($t_c=10\text{ s}$) and smooth $60\text{ s}$ finite burn with mid-burn cutoff ($t_c=45\text{ s}$).}
 \label{tab:drift_demo}
 \scriptsize
-\setlength{\tabcolsep}{2.2pt}
-\begin{tabular}{@{}lcccccccc@{}}
+\setlength{\tabcolsep}{2.0pt}
+\begin{tabular}{@{}lccccccc@{}}
 \toprule
-Case (branch / mode) & $\Delta v$ & Box $(r, v)$ & Tube max & $\delta_{\pert}^{\mathrm{safe}}$ & $I_{\pert}$ & Min margin & \texttt{tudatpy} q / act \\
+Case (branch / mode) & $\Delta v$ & Box $(r, v)$ & Tube max & $\delta_{\pert}^{\mathrm{safe}}$ & $I_{\pert}$ & Margin (cond / $t_0$) & \texttt{tudatpy} q / act \\
 \midrule
-Retro post-burn ($t_c=10\text{ s}$) & $0.1370$ & $(1720, 1.27)$ & $(1707, 1.26)$ & $3.08\text{e-}5$ & $314.3$ & $+47.83$ ($2869.42$) & $1353.7 / 1365.9$ \\
-Pro post-burn ($t_c=10\text{ s}$) & $0.1414$ & $(1770, 1.31)$ & $(1761, 1.30)$ & $3.17\text{e-}5$ & $323.5$ & $+50.31^*$ ($2869.59$) & $1365.1 / 1353.3$ \\
-Retro $60\text{ s}$ burn ($t_c=45\text{ s}$) & $0.1511$ & $(1860, 1.40)$ & $(1850, 1.39)$ & $3.34\text{e-}5$ & $329.2$ & $+14.70$ ($2869.42$) & $1306.0 / 1316.5$ \\
-Pro $60\text{ s}$ burn ($t_c=45\text{ s}$) & $0.1560$ & $(1920, 1.44)$ & $(1910, 1.43)$ & $3.45\text{e-}5$ & $340.0$ & $+14.42$ ($2869.59$) & $1373.3 / 1362.6$ \\
+Retro post-burn ($t_c=10\text{ s}$) & $0.1370$ & $(1720, 1.27)$ & $(1707, 1.26)$ & $3.08\text{e-}5$ & $314.3$ & $+47.83 / +44.77$ & $1353.7 / 1365.9$ \\
+Pro post-burn ($t_c=10\text{ s}$) & $0.1414$ & $(1770, 1.31)$ & $(1761, 1.30)$ & $3.17\text{e-}5$ & $323.5$ & $+50.31 / +47.16$ & $1365.1 / 1353.3$ \\
+Retro $60\text{ s}$ burn ($t_c=45\text{ s}$) & $0.1562$ & $(1920, 1.45)$ & $(1912, 1.44)$ & $3.46\text{e-}5$ & $341.0$ & $+47.11 / +31.81$ & $1378.8 / 1389.5$ \\
+Pro $60\text{ s}$ burn ($t_c=45\text{ s}$) & $0.1612$ & $(1990, 1.49)$ & $(1976, 1.48)$ & $3.59\text{e-}5$ & $353.8$ & $+46.34 / +30.47$ & $1390.4 / 1380.0$ \\
 \bottomrule
 \end{tabular}
 
 \smallskip
-\footnotesize Units: $\Delta v$ in $\text{m/s}$, $r$/tube/$I_{\pert}$/margin/miss in $\text{m}$, $v$ in $\text{m/s}$, $\delta_{\pert}^{\mathrm{safe}}$ in $\text{m/s}^2$, epoch in $\text{s}$. $I_{\pert}$ is evaluated over $T_{\mathrm{safe}} - t_c$. For $60\text{ s}$ burns, \texttt{tudatpy} miss is for the worst-case mid-burn cutoff at $t_f = 45\text{ s}$. $^*$Prograde $1.36\times$ also retains $+0.81\text{ m}$ margin at the active-solar coupled tube fixed point ($\delta = 3.67\times 10^{-5}\text{ m/s}^2$).
+\footnotesize Units: $\Delta v$ in $\text{m/s}$, $r$/tube/$I_{\pert}$/margin/miss in $\text{m}$, $v$ in $\text{m/s}$, $\delta_{\pert}^{\mathrm{safe}}$ in $\text{m/s}^2$. $I_{\pert}$ is evaluated over $T_{\mathrm{safe}} - t_c$; minimum margin epochs are $2869.42 / 2869.59\text{ s}$ (post-burn) and $2869.41 / 2869.59\text{ s}$ ($60\text{ s}$ burn). Both state-conditioned (``cond'', using $I_{\pert}(t - t_c)$) and $t=0$ a-priori (``$t_0$'', using $I_{\pert}(t)$) margins are strictly positive across all rows. For $60\text{ s}$ burns, \texttt{tudatpy} miss is for the worst-case mid-burn cutoff at $t_f = 45\text{ s}$.
 \end{table}
 
 \subsection{Unpinned-TCA Solar-Storm Robustness Test}\label{sec:unpinned}
@@ -374,7 +377,7 @@ Pro $60\text{ s}$ burn ($t_c=45\text{ s}$) & $0.1560$ & $(1920, 1.44)$ & $(1910,
 To test robustness \emph{without re-pinning the conjunction at TCA}, we take the exact quiet-Sun initial states $(x_{\mathrm{sc},0}, x_{\mathrm{deb},0})$ and propagate forward under active solar flux ($F_{10.7} = 200$, $10\times$ higher atmospheric density in \texttt{tudatpy}):
 (i) the unmaneuvered miss shifts from $45.00\text{ m}$ to $54.52\text{ m}$ ($+9.52\text{ m}$, $\Delta\mathrm{TCA} = -2.4\text{ ms}$);
 (ii) the \textbf{bare $1000.0\text{ m}$ quiet-Sun prograde burn drops to $988.25\text{ m}$ ($-11.75\text{ m}$), violating the $1000\text{ m}$ KOZ} (while bare retrograde shifts $+12.23\text{ m}$ to $1012.23\text{ m}$); and
-(iii) all \textbf{$I_{\pert}$-buffered maneuvers remain safely outside the KOZ by $>316\text{ m}$} ($1365.91\text{ m}$ retrograde and $1353.33\text{ m}$ prograde for $1.36\times$ post-burn coasting; $1316.53\text{ m}$ and $1362.60\text{ m}$ even after a $45\text{ s}$ mid-burn cutoff). Explicitly distinguishing formal vs.\ empirical active-solar certification, the $1.36\times$ prograde arc is formally barrier-certified even at the active-solar coupled tube fixed point ($+0.81\text{ m}$ margin), whereas the $1.36\times$ retrograde arc ($-0.67\text{ m}$ active coupled margin) and finite-burn arcs are barrier-certified for quiet solar and survive the active-solar storm empirically in \texttt{tudatpy} with $>316\text{ m}$ clearance.
+(iii) all four \textbf{$I_{\pert}$-buffered maneuvers remain safely outside the KOZ by $>350\text{ m}$} ($1365.91\text{ m}$ retrograde and $1353.33\text{ m}$ prograde for $1.36\times$ post-burn coasting; $1389.53\text{ m}$ and $1380.04\text{ m}$ even after a $45\text{ s}$ mid-burn cutoff). Explicitly distinguishing formal vs.\ empirical active-solar certification: all four Table~\ref{tab:drift_demo} maneuvers are formally barrier-certified for quiet solar (both state-conditioned and $t=0$ a-priori) and survive the unpinned $10\times$ solar storm empirically in \texttt{tudatpy} with $>350\text{ m}$ clearance. Formally certifying an \emph{unannounced} quiet-to-active storm under Theorem~\ref{thm:drift_safety} (where $r_{\mathrm{deb}}(t)$ is fixed in Eq.~\eqref{eq:drift_barrier}, while active drag actually shifts the debris position by $\approx 14.2\text{ m}$ in 3D) requires inflating $R_{\koz}$ by an additional debris-drag coasting tube $I_{\pert,\mathrm{deb}}$ ($\ge 14.2\text{ m}$) on top of the active-solar spacecraft tube.
 
 \subsection{16-Case \texorpdfstring{\texttt{tudatpy}}{tudatpy} Sweep: Lead-Time Horizon and Steep-Angle B-Plane Sharpening}\label{sec:sweep}
 
@@ -382,7 +385,7 @@ Table~\ref{tab:sweep} presents a 16-case sweep across lead times ($0.25$--$1.25$
 
 \textbf{Lead-Time Horizon:} Exact bisection under the complete quiet/active $J_2$ reference-orbit + full-SC SRP + drag envelope shows that the 3D bound hits $0$ at \textbf{$0.950$ orbits} quiet ($0.866$ orbits active), and the B-plane bound hits $0$ at \textbf{$0.960$ orbits} quiet ($0.875$ orbits active). Thus the HCW perturbation-envelope certificate is operationally effective in the short-lead reactive CAM regime ($0.25$--$0.75$ orbits, achieving $76$--$95.5\%$ sharpness at $0.25$--$0.50$ orbits), while multi-orbit horizons ($\ge 1$ orbit) require a $J_2$-modified linear STM~\cite{SchweighartSedwick2002,GimAlfriend2003} (Figure~\ref{fig:sensitivity_tube}).
 
-\textbf{Steep-Angle B-Plane Sharpening:} At $90^\circ$, $120^\circ$, and $150^\circ$, the 3D isotropic bound degrades to $55.0\%$, $39.4\%$, and $25.2\%$ because the encounter B-plane cuts across the along-track direction and larger excursions inflate $\delta_{\mathrm{case}}$. Projecting onto the 2D encounter B-plane via Theorem~\ref{thm:bplane} restores certified sharpness to \textbf{$77.9\%$ ($90^\circ$), $76.5\%$ ($120^\circ$), and $74.3\%$ ($150^\circ$)}---nearly a \textbf{$3\times$ improvement} at $150^\circ$ (Figure~\ref{fig:bplane_sharpness}). Note that on Row~8 ($0.50$ orb, $0\text{ m}$ miss), the unperturbed ($\delta_{\pert}=0$) B-plane bound ($0.10253\text{ m/s}$) slightly exceeds the nonlinear \texttt{tudatpy} optimum ($0.10246\text{ m/s}$) due to benign $J_2$ assistance ($\approx 0.07\%$), directly illustrating why accounting for $\delta_{\pert} > 0$ is necessary for rigorous lower bounds under $J_2$.
+\textbf{Steep-Angle B-Plane Sharpening:} At $90^\circ$, $120^\circ$, and $150^\circ$, the 3D isotropic bound degrades to $55.0\%$, $39.4\%$, and $25.2\%$ because the encounter B-plane cuts across the along-track direction and larger excursions inflate $\delta_{\mathrm{case}}$. Projecting onto the 2D encounter B-plane via Theorem~\ref{thm:bplane} restores certified sharpness to \textbf{$77.9\%$ ($90^\circ$), $76.5\%$ ($120^\circ$), and $74.3\%$ ($150^\circ$)}---nearly a \textbf{$3\times$ improvement} at $150^\circ$ (Figure~\ref{fig:bplane_sharpness}). Note that on Row~8 ($0.50$ orb, $0\text{ m}$ miss), the unperturbed ($\delta_{\pert}=0$) B-plane bound ($0.10248\text{ m/s}$ at $R_B = 999.5\text{ m}$) slightly exceeds the nonlinear \texttt{tudatpy} optimum ($0.10246\text{ m/s}$) due to benign $J_2$ assistance ($\approx 0.03\%$), directly illustrating why accounting for $\delta_{\pert} > 0$ is necessary for rigorous lower bounds under $J_2$.
 
 \textbf{Computational Cost vs.\ SDP / LMI Relaxations:} Evaluating Eqs.~\eqref{eq:dual_dv_lb} and~\eqref{eq:bplane_lb} requires a 1D closed-form quadrature taking $< 1\text{ ms}$ in Python (and zero convex-solver calls), whereas Shor SDP~\cite{VegaEtAl2025} and occupation-measure moment-SOS hierarchies~\cite{Lasserre2001,LasserreEtAl2008} solve numerical SDPs taking milliseconds to seconds per encounter. Numerical SDP/LMI relaxations handle nonlinear $P_c$ and multi-burn constraints more tightly than an HCW envelope, whereas our formal symbolic bounds (and the rational-bracketed baseline certificate \texttt{Bounty.target\_3}(4)) are machine-checked in the Lean~4 kernel and evaluated across encounter sweeps via sub-millisecond 1D Python quadrature without relying on floating-point interior-point solver convergence.
 
@@ -510,7 +513,7 @@ Table~\ref{tab:sweep} presents a 16-case sweep across lead times ($0.25$--$1.25$
   xlabel={Mid-burn thruster cutoff epoch $t_f$ (s)},
   ylabel={Min drift-barrier margin (m)},
   xmin=44, xmax=61,
-  ymin=0, ymax=175,
+  ymin=0, ymax=210,
   xtick={45,50,55,60},
   grid=major,
   grid style={gray!20},
@@ -522,13 +525,17 @@ Table~\ref{tab:sweep} presents a 16-case sweep across lead times ($0.25$--$1.25$
   title={(b) Finite-Burn Mid-Cutoff Safety ($T_{\mathrm{burn}}=60\text{ s}$)}
 ]
 \addplot[teal!70!black, thick, mark=triangle*, mark size=2pt] coordinates {
-  (45,14.42) (50,107.68) (55,146.28) (60,153.45)
+  (45,46.34) (50,142.73) (55,182.62) (60,190.05)
 };
-\addlegendentry{Prograde ($t_{\mathrm{CA}}=2869.59\text{ s}$)}
+\addlegendentry{Prograde cond.\ ($t_{\mathrm{CA}}=2869.59\text{ s}$)}
 \addplot[blue!75!black, thick, dashed, mark=*, mark size=1.7pt] coordinates {
-  (45,14.70) (50,105.05) (55,142.45) (60,149.40)
+  (45,47.11) (50,140.48) (55,179.12) (60,186.31)
 };
-\addlegendentry{Retrograde ($t_{\mathrm{CA}}=2869.42\text{ s}$)}
+\addlegendentry{Retrograde cond.\ ($t_{\mathrm{CA}}=2869.41\text{ s}$)}
+\addplot[orange!85!black, thick, densely dotted, mark=diamond*, mark size=1.7pt] coordinates {
+  (45,30.47) (50,125.12) (55,163.28) (60,168.98)
+};
+\addlegendentry{Prograde $t=0$ a-priori}
 \end{axis}
 \end{tikzpicture}
 \caption{(a) Case-matched 3D vs.\ 2D B-plane lower-bound sharpness across crossing angles $\psi \in [25^\circ, 150^\circ]$ (Table~\ref{tab:sweep}), recovering $74.3\%$ sharpness vs.\ $25.2\%$ 3D at $150^\circ$. (b) Coupled tube-enclosing minimum drift-barrier margin across mid-burn thruster cutoff epochs $t_f \in [t_{\mathrm{commit}}, T_{\mathrm{burn}}] = [45, 60]\text{ s}$ for the smooth raised-cosine burn (Section~\ref{sec:drift_demo}).}
@@ -568,7 +575,7 @@ $0.50$ / $45\text{ m}$ / $25^\circ$ (act.) & $0.1007$ & $1004$ & $3.6\text{e-}6$
 \end{tabular}
 
 \smallskip
-\footnotesize $^\dagger$Baseline row also kernel-certified in Lean~4 (\texttt{Bounty.target\_3}(4): $\Delta v_{\mathrm{LB}}^{3\mathrm{D}} > 0.072\text{ m/s}$, gap $< 0.029\text{ m/s}$); all other lower bounds are Python-evaluated from Theorems~\ref{thm:dual_hjb}--\ref{thm:bplane}. $^*$Raw values of Eqs.~\eqref{eq:dual_dv_lb} and~\eqref{eq:bplane_lb} become negative past the zero-crossing horizon and are clamped via $\max(0, \cdot)$. $^\ddagger$Unperturbed ($\delta_{\pert}=0$) B-plane value $0.10253\text{ m/s}$ slightly exceeds the nonlinear \texttt{tudatpy} optimum $0.10246\text{ m/s}$ due to benign $J_2$ assistance ($\approx 0.07\%$). Units: $\Delta v$ in $\text{m/s}$, $r_{\max}$ in $\text{m}$, residuals and $\delta_{\mathrm{case}}$ in $\text{m/s}^2$.
+\footnotesize $^\dagger$Baseline row also kernel-certified in Lean~4 (\texttt{Bounty.target\_3}(4): $\Delta v_{\mathrm{LB}}^{3\mathrm{D}} > 0.072\text{ m/s}$, gap $< 0.029\text{ m/s}$); all other lower bounds are Python-evaluated from Theorems~\ref{thm:dual_hjb}--\ref{thm:bplane}. $^*$Raw values of Eqs.~\eqref{eq:dual_dv_lb} and~\eqref{eq:bplane_lb} become negative past the zero-crossing horizon and are clamped via $\max(0, \cdot)$. $^\ddagger$Unperturbed ($\delta_{\pert}=0$) B-plane value $0.10248\text{ m/s}$ ($R_B = 999.5\text{ m}$) slightly exceeds the nonlinear \texttt{tudatpy} optimum $0.10246\text{ m/s}$ due to benign $J_2$ assistance ($\approx 0.03\%$). Units: $\Delta v$ in $\text{m/s}$, $r_{\max}$ in $\text{m}$, residuals and $\delta_{\mathrm{case}}$ in $\text{m/s}^2$.
 \end{table}
 
 \section{Formal Verification Architecture and Limitations}

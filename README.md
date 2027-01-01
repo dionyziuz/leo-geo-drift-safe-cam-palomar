@@ -5,7 +5,7 @@ A focused, standalone **Lean 4 + Mathlib** formalization and **Palomar Registry*
 - **Authors:** Edwin Jongsma and Jens Bremer
 - **Target Categories:** `math.OC` (primary), `eess.SY`, `cs.LO`
 - **Toolchain:** `leanprover/lean4:v4.35.0-rc2` + Mathlib
-- **Kernel Status:** All 4 core theorems (`Bounty.target_1` .. `Bounty.target_4`) verified with **0 `sorry`**, **0 warnings** (`-DwarningAsError=true`), **0 unreachable private helpers**, and strictly standard axioms (`[propext, Classical.choice, Quot.sound]`).
+- **Kernel Status:** All 4 core theorems (`Bounty.target_1` .. `Bounty.target_4`) verified in `Solution.lean` with **0 `sorry`**, **0 warnings** (`-DwarningAsError=true`), **0 unreachable private helpers**, and strictly standard axioms (`[propext, Classical.choice, Quot.sound]`).
 
 ---
 
@@ -13,11 +13,11 @@ A focused, standalone **Lean 4 + Mathlib** formalization and **Palomar Registry*
 
 Inside Lean 4, relative orbital motion follows linearized **Hill–Clohessy–Wiltshire (HCW)** dynamics in the LVLH Hill frame augmented with an **explicit bounded $L^\infty$ perturbation acceleration** $\|d_{\mathrm{pert}}(t)\| \le \delta_{\mathrm{pert}}$ (`SatisfiesPerturbedHCW`), coupled to variable-mass Tsiolkovsky propulsion ($n > 0$, $v_e > 0$, $T_{\max} > 0$, $\delta_{\mathrm{pert}} \ge 0$) and deterministic Keep-Out Ellipsoid (KOZ) constraints ($P = P^\top$, $0 < \lambda_{\min} \le \lambda_{\max}$).
 
-- **What Lean 4 proves:** Conditional theorems *assuming* the trajectory obeys `SatisfiesPerturbedHCW` (`‖d_pert(t)‖ ≤ δ_pert`) with continuous thrust norm.
+- **What Lean 4 proves:** Conditional theorems *assuming* the trajectory obeys `SatisfiesPerturbedHCW` (`‖d_pert(t)‖ ≤ δ_pert`) (plus continuous thrust norm on `[0, T]` for `Bounty.target_1`(2), `target_3`(3)–(4), and `target_4`(1)–(2)).
 - **What Lean 4 does NOT prove:** Lean does **not** prove that an externally propagated numerical `tudatpy` trajectory satisfies `‖d_pert(t)‖ ≤ δ_pert`. Perturbation budgets (incorporating both differential $J_2$ gravity-gradient and $J_2$ reference-orbit radius/mean-motion frame effects, Coriolis mismatch, radial two-body remainder, SRP, and 550 km drag) and nonlinear osculating-LVLH residuals are evaluated externally in Python (`scripts/tudat_leo_cam_benchmark.py`).
 - **Operational scope & limitations:** Deterministic 1 km KOZ (not operational 3D covariance / $P_c$), short-lead reactive CAM regime ($0.25$–$0.75$ orbits; HCW bounds hit 0 near $0.87$–$0.96$ orbits), classical `HasDerivAt` regularity, and no navigation, density-forecast, or burn-execution uncertainty margins.
 
-**Prior Literature, Classical-vs-Extended Subcases & Priority Disclaimer:** Classical constituents formalized here include unperturbed HCW coasting dynamics and invariants (Hill 1878; Clohessy & Wiltshire 1960; `Bounty.target_1` Part 1), variable-mass Tsiolkovsky propellant balance (Tsiolkovsky 1903; `Bounty.target_1` Part 2), passive drift-safety corridors (Fehse 2003; Breger & How 2008), and smooth dual HJB verification lower bounds (Vinter 1993; Fleming & Soner 2006; `Bounty.target_3` Part 1). In the unperturbed limit ($\delta_{\mathrm{pert}} = 0$), the 3D and 2D B-plane spectral-norm bounds in `Bounty.target_3` and `Bounty.target_4` coincide with classical linear reachable-set and analytical B-plane singular-value limits (Bombardelli & Hernando-Ayuso 2015; Koenig & D'Amico, `arXiv:1804.06099`), whereas the $\delta_{\mathrm{pert}} > 0$ variable-mass continuous finite-thrust bounds and exact $I_{\mathrm{pert}}$ coasting tube extend beyond the unperturbed impulsive limit and complement numerical QCQP/Shor SDP relaxations (Vega et al., `arXiv:2510.19058`), occupation-measure moment-SOS hierarchies (Lasserre et al. 2008), and modern CAM design surveys (Pavanello et al., `arXiv:2503.22555`). Wider literature priority for individual analytical estimates is unknown and not claimed.
+**Prior Literature, Classical-vs-Extended Subcases & Priority Disclaimer:** Classical constituents formalized here include unperturbed HCW coasting dynamics and invariants (Hill 1878; Clohessy & Wiltshire 1960; `Bounty.target_1` Part 1), variable-mass Tsiolkovsky propellant balance (Tsiolkovsky 1903; `Bounty.target_1` Part 2), passive drift-safety corridors (Fehse 2003; Breger & How 2008), and smooth dual HJB verification lower bounds (Vinter 1993; Fleming & Soner 2006; `Bounty.target_3` Part 1). In the unperturbed limit ($\delta_{\mathrm{pert}} = 0$), the 3D and 2D B-plane spectral-norm bounds in `Bounty.target_3` and `Bounty.target_4` coincide with classical linear reachable-set and analytical B-plane singular-value limits (Bombardelli & Hernando-Ayuso 2015; Hernando-Ayuso & Bombardelli 2021; Koenig & D'Amico, `arXiv:1804.06099`), whereas the $\delta_{\mathrm{pert}} > 0$ variable-mass continuous finite-thrust bounds and exact $I_{\mathrm{pert}}$ coasting tube extend beyond the unperturbed limit and complement numerical QCQP/Shor SDP relaxations (Vega et al., `arXiv:2510.19058`), occupation-measure moment-SOS hierarchies (Lasserre et al. 2008), and modern CAM design surveys (Pavanello et al., `arXiv:2503.22555`). Wider literature priority for individual analytical estimates is unknown and not claimed.
 
 ---
 
@@ -43,8 +43,8 @@ All propagations in `scripts/tudat_leo_cam_benchmark.py` use active Earth $(2,0)
 | Free-epoch optimum at `1.00 orb` (burn delayed to `t_b = 803.5 s`, `0.86 orb` rem.) | `0.057992 m/s` (`-2.64%` vs `t=0`) | `tudatpy` + SLSQP epoch sweep |
 | 3D spectral-norm lower bound (quiet `1.92e-5 m/s^2`) | `> 0.072 m/s` (`>71.4%`; Python `45 m`: `0.076604`, `76.0%`) | **Lean 4 kernel (`target_3`)** / Python |
 | 2D B-plane sharpening at `90°` / `120°` / `150°` ($R_B=999.5\text{ m}$, case-matched) | `77.9%` / `76.5%` / `74.3%` (vs `25.2%` 3D at `150°`) | Python / **Theorem 5.1 (`target_4`)** |
-| Coupled tube-enclosing finite-burn mid-cutoff (`T_burn=60 s`, `t_commit=45 s`, prograde) | `0.155976 m/s`, worst cutoff margin `+14.42 m` at `2869.59 s` | Python / **Theorem 3.1 (`target_2`)** |
-| Unpinned $10\times$ solar-storm test (bare `1000 m` prograde vs $I_{\mathrm{pert}}$-buffered) | Bare: `988.25 m` (VIOLATED); Buffered: `1353.33 m` / `1362.60 m` | `tudatpy 1.1.0` (unpinned) |
+| Coupled tube-enclosing finite-burn mid-cutoff (`T_burn=60 s`, `t_commit=45 s`, prograde) | `0.161175 m/s`, margin `+46.34 m` cond / `+30.47 m` $t_0$ at `2869.59 s` | Python / **Theorem 3.1 (`target_2`)** |
+| Unpinned $10\times$ solar-storm test (bare `1000 m` prograde vs $I_{\mathrm{pert}}$-buffered) | Bare: `988.25 m` (VIOLATED); Buffered: `1353.33 m` / `1380.04 m` | `tudatpy 1.1.0` (unpinned) |
 
 ---
 

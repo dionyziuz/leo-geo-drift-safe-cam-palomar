@@ -172,10 +172,10 @@ noncomputable def hcwPertDriftIntegral (n δ τ : ℝ) : ℝ :=
 
 /-- `coast` is a valid zero-thrust coasting trajectory branching from `tr` at thruster failure
     instant `t_f ∈ [0, T]`. Because `SatisfiesPerturbedHCW p T coast` requires pointwise two-sided
-    `HasDerivAt` on `[0, T]`, `coast` is modeled as a smooth zero-thrust trajectory on `[0, T]`
-    matching `(tr.r t_f, tr.v t_f, tr.m t_f)` at `t_f` (equivalently, the smooth zero-thrust backward
-    extension of the post-failure coasting arc onto `[0, t_f)`), while only its values on `[t_f, T]`
-    are used for post-failure KOZ safety. -/
+    `HasDerivAt` on `[0, T]`, `coast` is a differentiable (`HasDerivAt`) trajectory on `[0, T]`
+    matching `(tr.r t_f, tr.v t_f, tr.m t_f)` at `t_f` with zero thrust on `[t_f, T]` (e.g., a
+    differentiable zero-thrust backward extension onto `[0, t_f)`), while only its values on
+    `[t_f, T]` are used for post-failure KOZ safety. -/
 def IsCoastingFrom (p : OrbitalParams) (T t_f : ℝ) (tr coast : RelTraj T) : Prop :=
   SatisfiesPerturbedHCW p T coast ∧
   coast.r t_f = tr.r t_f ∧
