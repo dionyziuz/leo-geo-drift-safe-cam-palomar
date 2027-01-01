@@ -2,7 +2,7 @@
 
 A standalone **Lean 4 + Mathlib** formalization and **Palomar Registry** package serving as a machine-verified flight-safety and **certified fuel lower-bound** companion for high-fidelity numerical orbital propagators (demonstrated here with TU Delft's `tudatpy 1.1.0`, ESA's `pygmo 2.19.7`, and `SciPy` SLSQP boundary polish).
 
-- **Author:** Edwin Jongsma
+- **Authors:** Edwin Jongsma and Jens Bremer
 - **Target Categories:** `math.OC` (primary), `eess.SY`, `cs.LO`
 - **Toolchain:** `leanprover/lean4:v4.35.0-rc2` + Mathlib
 - **Kernel Status:** All 7 declarations (5 substantive theorems + 2 summary corollaries: `Bounty.target_1` .. `Bounty.target_7`) verified with **0 `sorry`**, **0 warnings** (`-DwarningAsError=true`), and standard axioms only (`[propext, Classical.choice, Quot.sound]`).

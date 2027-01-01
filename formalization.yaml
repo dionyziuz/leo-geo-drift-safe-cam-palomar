@@ -75,6 +75,7 @@ project:
     anisotropic sublevel-barrier trapping.
   authors:
     - "Edwin Jongsma"
+    - "Jens Bremer"
   license: "MIT"
   responsible_maintainers:
     - "Edwin Jongsma"
@@ -87,12 +88,13 @@ sources:
   - title: "A Machine-Verified Lean 4 Flight-Safety and Certified Fuel Lower-Bound Companion for tudatpy: Post-Commit Drift-Safety, Exact Spectral-Norm Dual HJB Bounds, and Anisotropic Sublevel-Barrier Trapping in Perturbed LEO Collision Avoidance"
     authors:
       - "Edwin Jongsma"
+      - "Jens Bremer"
     id: "https://github.com/dionyziuz/leo-geo-drift-safe-cam-palomar"
     type: "paper"
     relationship: "formalizes"
     note: >-
       Accompanying manuscript (paper/main.tex, paper/main.pdf) and Lean 4 formalization by
-      Edwin Jongsma. Classical and literature-established components formalized here include:
+      Edwin Jongsma and Jens Bremer. Classical and literature-established components formalized here include:
       unperturbed Hill-Clohessy-Wiltshire (HCW) closed-form coasting and invariants (Hill 1878;
       Clohessy and Wiltshire 1960), variable-mass Tsiolkovsky propellant balance, scalar Control
       Barrier Function forward invariance (Ames et al. 2019), primer-vector switching and pointwise
